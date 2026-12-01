@@ -37,8 +37,13 @@ namespace OQSDrug
             checkupPrint.DisplayStyle = ToolStripItemDisplayStyle.Image;
             checkupPrint.Image = Properties.Resources.Print;
             checkupPrint.ToolTipText = "健診結果を印刷プレビュー";
-            checkupPrint.Click += (s,e) => HistoryReportView.ShowPreview(this,
-                HistoryReport.WithMetadata(HistoryReport.Pivot("健診結果", 2, 4, dataGridViewTKK), printPatient, printPeriod), false);
+            checkupPrint.Click += (s,e) =>
+            {
+                long patientId = (toolStripComboBoxPt.SelectedItem as PtItem)?.PtID ?? 0;
+                if (!AppAuthentication.TryAuthorizePatient(this, "print.checkup_preview", patientId)) return;
+                HistoryReportView.ShowPreview(this,
+                    HistoryReport.WithMetadata(HistoryReport.Pivot("健診結果", 2, 4, dataGridViewTKK), printPatient, printPeriod), false, patientId);
+            };
             toolStrip1.Items.Add(checkupPrint);
 
             _parentForm = parentForm;
@@ -59,6 +64,7 @@ namespace OQSDrug
 
         public async Task LoadToolStripComboBox()
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.checkup_patient_list")) return;
             if (await CommonFunctions.TryEnterDataDbAsync(5000))
             {
                 bool dbGateTaken = true;
@@ -225,6 +231,7 @@ namespace OQSDrug
 
         private async Task ShowTKKData(long ptID, bool preserveView = false)
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.checkup_history", ptID)) return;
             int loadRevision = historyLoadState.Begin();
             checkupPrint.Enabled = false;
             if (!await CommonFunctions.TryEnterDataDbAsync(5000))

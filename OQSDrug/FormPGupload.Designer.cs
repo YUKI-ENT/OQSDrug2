@@ -49,6 +49,8 @@
             this.groupBox4 = new System.Windows.Forms.GroupBox();
             this.buttonPGDumpFolderSelect = new System.Windows.Forms.Button();
             this.textBoxPGDumpFolder = new System.Windows.Forms.TextBox();
+            this.buttonBackupKeys = new System.Windows.Forms.Button();
+            this.checkBoxIncludeMasters = new System.Windows.Forms.CheckBox();
             this.checkBoxScheduleDump = new System.Windows.Forms.CheckBox();
             this.label5 = new System.Windows.Forms.Label();
             this.buttonListContent = new System.Windows.Forms.Button();
@@ -215,7 +217,7 @@
             this.buttonDump.Font = new System.Drawing.Font("Meiryo UI", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(128)));
             this.buttonDump.Location = new System.Drawing.Point(6, 57);
             this.buttonDump.Name = "buttonDump";
-            this.buttonDump.Size = new System.Drawing.Size(544, 38);
+            this.buttonDump.Size = new System.Drawing.Size(223, 38);
             this.buttonDump.TabIndex = 11;
             this.buttonDump.Text = "バックアップ";
             this.buttonDump.TextImageRelation = System.Windows.Forms.TextImageRelation.TextBeforeImage;
@@ -230,7 +232,7 @@
             this.buttonImportSGML.Name = "buttonImportSGML";
             this.buttonImportSGML.Size = new System.Drawing.Size(269, 38);
             this.buttonImportSGML.TabIndex = 12;
-            this.buttonImportSGML.Text = "Backupデータのインポート";
+            this.buttonImportSGML.Text = "バックアップの復元";
             this.buttonImportSGML.TextImageRelation = System.Windows.Forms.TextImageRelation.TextBeforeImage;
             this.buttonImportSGML.UseVisualStyleBackColor = true;
             this.buttonImportSGML.Click += new System.EventHandler(this.buttonImportSGML_Click);
@@ -256,13 +258,15 @@
             this.label4.Name = "label4";
             this.label4.Size = new System.Drawing.Size(444, 30);
             this.label4.TabIndex = 13;
-            this.label4.Text = "薬剤添付文書データや、バックアップデータを接続中のPostgreSQLサーバーにリストアします。\r\n上書きになるので、既存のデータは消えますので注意してください。" +
+            this.label4.Text = "暗号化バックアップは、指定した空のDBに復元します。\r\n旧形式の薬剤添付文書・バックアップのインポートは、接続中のDBを上書きします。" +
     "";
             // 
             // groupBox4
             // 
             this.groupBox4.Controls.Add(this.buttonPGDumpFolderSelect);
             this.groupBox4.Controls.Add(this.textBoxPGDumpFolder);
+            this.groupBox4.Controls.Add(this.buttonBackupKeys);
+            this.groupBox4.Controls.Add(this.checkBoxIncludeMasters);
             this.groupBox4.Controls.Add(this.checkBoxScheduleDump);
             this.groupBox4.Controls.Add(this.label5);
             this.groupBox4.Controls.Add(this.buttonDump);
@@ -295,6 +299,16 @@
             // 
             // checkBoxScheduleDump
             // 
+            this.buttonBackupKeys.Location = new System.Drawing.Point(436, 57);
+            this.buttonBackupKeys.Name = "buttonBackupKeys";
+            this.buttonBackupKeys.Size = new System.Drawing.Size(114, 38);
+            this.buttonBackupKeys.Text = "鍵の管理";
+            this.buttonBackupKeys.Click += new System.EventHandler(this.buttonBackupKeys_Click);
+            this.checkBoxIncludeMasters.AutoSize = true;
+            this.checkBoxIncludeMasters.Location = new System.Drawing.Point(239, 64);
+            this.checkBoxIncludeMasters.Name = "checkBoxIncludeMasters";
+            this.checkBoxIncludeMasters.Text = "薬剤マスターを含める";
+            this.checkBoxIncludeMasters.CheckedChanged += new System.EventHandler(this.checkBoxIncludeMasters_CheckedChanged);
             this.checkBoxScheduleDump.AutoSize = true;
             this.checkBoxScheduleDump.Location = new System.Drawing.Point(6, 101);
             this.checkBoxScheduleDump.Name = "checkBoxScheduleDump";
@@ -312,7 +326,7 @@
             this.label5.Name = "label5";
             this.label5.Size = new System.Drawing.Size(471, 30);
             this.label5.TabIndex = 13;
-            this.label5.Text = "薬歴、健診歴、取得履歴のテーブルをバックアップします。\r\n自動バックアップは、取り込みを行っているPCでのみ有効で、3時間毎に実行し、7日間保存します。";
+            this.label5.Text = "薬歴・健診歴・職員・監査ログなどを暗号化して保存します。\r\n自動バックアップは、取り込みを行っているPCでのみ有効で、3時間毎に実行し、7日間保存します。";
             // 
             // buttonListContent
             // 
@@ -321,7 +335,7 @@
             this.buttonListContent.Name = "buttonListContent";
             this.buttonListContent.Size = new System.Drawing.Size(269, 38);
             this.buttonListContent.TabIndex = 14;
-            this.buttonListContent.Text = "Backup内容表示";
+            this.buttonListContent.Text = "旧形式の内容表示";
             this.buttonListContent.TextImageRelation = System.Windows.Forms.TextImageRelation.TextBeforeImage;
             this.buttonListContent.UseVisualStyleBackColor = true;
             this.buttonListContent.Click += new System.EventHandler(this.buttonListContent_Click);
@@ -379,6 +393,8 @@
         private System.Windows.Forms.Label label5;
         private System.Windows.Forms.Button buttonPGDumpFolderSelect;
         private System.Windows.Forms.TextBox textBoxPGDumpFolder;
+        private System.Windows.Forms.Button buttonBackupKeys;
+        private System.Windows.Forms.CheckBox checkBoxIncludeMasters;
         private System.Windows.Forms.CheckBox checkBoxScheduleDump;
         private System.Windows.Forms.Button buttonListContent;
     }

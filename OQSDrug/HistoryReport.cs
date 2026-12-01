@@ -152,6 +152,7 @@ namespace OQSDrug
 
     internal sealed class HistoryReportView : UserControl
     {
+        internal long PatientId;
         private readonly DataGridView grid = new DataGridView();
         internal event EventHandler ReportChanged;
         internal bool CanPrint => report != null && report.Rows.Count > 0;
@@ -193,7 +194,7 @@ namespace OQSDrug
         {
             if (report == null || report.Rows.Count == 0) return;
             // The modal preview uses this immutable snapshot even if the underlying patient changes.
-            ShowPreview(this, new List<HistoryReport> { report }, false);
+            ShowPreview(this, new List<HistoryReport> { report }, false, PatientId);
         }
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -210,7 +211,7 @@ namespace OQSDrug
             finally { DestroyIcon(handle); }
         }
 
-        internal static void ShowPreview(IWin32Window owner, List<HistoryReport> reports, bool landscape)
+        internal static void ShowPreview(IWin32Window owner, List<HistoryReport> reports, bool landscape, long patientId = 0)
         {
             if (reports.Count == 0 || !reports.Any(r => r.Rows.Count > 0)) return;
             var snapshot = reports[0];
@@ -238,6 +239,7 @@ namespace OQSDrug
                         using (var dialog = new PrintDialog { Document = document, UseEXDialog = true, AllowSomePages = false })
                             if (dialog.ShowDialog(window) == DialogResult.OK)
                             {
+                                if (!AppAuthentication.TryAuthorizePatient(window, "print.submit", patientId)) return;
                                 try { document.Print(); }
                                 catch (Exception ex) { MessageBox.Show(window, "印刷できませんでした：" + ex.Message); }
                             }

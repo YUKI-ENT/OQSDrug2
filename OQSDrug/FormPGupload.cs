@@ -39,6 +39,7 @@ namespace OQSDrug
                 
         public FormPGupload()
         {
+            AppAuthentication.Service.Audit(AppAuthentication.Current, "database.maintenance.open", admin: true);
             InitializeComponent();
             this.Load += async (s, e) => await CheckPostgreSQLConnectionAsync();
         }
@@ -162,6 +163,7 @@ namespace OQSDrug
 
         private async void buttonMigrate_Click(object sender, EventArgs e)
         {
+            if (!AppAuthentication.TryAuthorize(this, "database.migrate", true)) return;
             if (!_isRunning)
             {
                 if (MessageBox.Show(
@@ -449,6 +451,7 @@ namespace OQSDrug
             textBoxMDB.Text = Properties.Settings.Default.OQSDrugData;
             textBoxPGDumpFolder.Text = Properties.Settings.Default.PGDumpFolder;
 
+            checkBoxIncludeMasters.Checked = Properties.Settings.Default.PGDumpIncludeMasters;
             checkBoxScheduleDump.Checked = Properties.Settings.Default.AutoPGDump;
         }
 
@@ -476,6 +479,7 @@ namespace OQSDrug
 
         private async void buttonCreate_Click(object sender, EventArgs e)
         {
+            if (!AppAuthentication.TryAuthorize(this, "database.recreate", true)) return;
             if (!_isRunning)
             {
                 if (MessageBox.Show(
@@ -568,14 +572,15 @@ namespace OQSDrug
         // ▼ メイン：ダイアログでファイル選択→pg_restore実行
         private async Task RestoreFromBackupAsync()
         {
+            if (!AppAuthentication.TryAuthorize(this, "database.restore", true)) return;
             AddLog("データのインポートを開始します");
 
             try
             {
                 using (var ofd = new OpenFileDialog())
                 {
-                    ofd.Title = "pg_dump カスタム形式（.backup）を選択";
-                    ofd.Filter = "PostgreSQL backup (*.backup;*.dump;*.custom)|*.backup;*.dump;*.custom|All files (*.*)|*.*";
+                    ofd.Title = "復元するバックアップを選択";
+                    ofd.Filter = "暗号化バックアップ (*.backup.oqs)|*.backup.oqs|旧形式のバックアップ|*.backup;*.dump;*.custom|All files (*.*)|*.*";
                     ofd.Multiselect = false;
 
                     if (ofd.ShowDialog(this) != DialogResult.OK) return;
@@ -584,6 +589,12 @@ namespace OQSDrug
                     if (!File.Exists(backupPath))
                     {
                         AddLog($"[Restore] ファイルが見つかりません: {backupPath}");
+                        return;
+                    }
+
+                    if (backupPath.EndsWith(".backup.oqs", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using (var form = new BackupForm(true, backupPath)) form.ShowDialog(this);
                         return;
                     }
 
@@ -746,6 +757,7 @@ namespace OQSDrug
         
         private async void buttonDump_Click(object sender, EventArgs e)
         {
+            if (!AppAuthentication.TryAuthorize(this, "database.backup", true)) return;
             if (MessageBox.Show("PostgreSQLデータのバックアップを作成しますか？", "確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
 
             if (!Directory.Exists(textBoxPGDumpFolder.Text))
@@ -818,6 +830,19 @@ namespace OQSDrug
                     Properties.Settings.Default.Save();
                 }
             }
+        }
+
+        private void buttonBackupKeys_Click(object sender, EventArgs e)
+        {
+            if (!AppAuthentication.TryAuthorize(this, "backup.settings", true)) return;
+            using (var form = new BackupForm(true)) form.ShowDialog(this);
+        }
+
+        private void checkBoxIncludeMasters_CheckedChanged(object sender, EventArgs e)
+        {
+            if (Properties.Settings.Default.PGDumpIncludeMasters == checkBoxIncludeMasters.Checked) return;
+            Properties.Settings.Default.PGDumpIncludeMasters = checkBoxIncludeMasters.Checked;
+            Properties.Settings.Default.Save();
         }
 
         private void checkBoxScheduleDump_CheckedChanged(object sender, EventArgs e)

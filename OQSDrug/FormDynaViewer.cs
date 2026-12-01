@@ -199,6 +199,7 @@ namespace OQSDrug
 
         private async Task LoadDataAsync()
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.qualification_list")) return;
             try
             {
                 DataTable dt = null;
@@ -700,6 +701,13 @@ namespace OQSDrug
 
                 if (found != null)
                 {
+                    long patientId;
+                    long.TryParse(carte, out patientId);
+                    if (!AppAuthentication.TryAuthorizePatient(this, "view.qualification_detail", patientId))
+                    {
+                        foreach (var box in detailBoxes.Values) box.Clear();
+                        return;
+                    }
                     foreach (var k in detailFields)
                     {
                         if (!detailBoxes.ContainsKey(k)) continue;

@@ -39,6 +39,7 @@ namespace OQSDrug
 
         public async Task LoadDataIntoComboBoxes()
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.clinical_patient_list")) return;
             if (!await CommonFunctions.TryEnterDataDbAsync(5000))
             {
                 MessageBox.Show("データベースがロックされており、LoadDataIntoComboBoxes に失敗しました。もう一度やり直してください。");
@@ -180,6 +181,7 @@ namespace OQSDrug
 
         private async Task ShowSRData(long PtID)
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.clinical_history", PtID)) return;
             if (!await CommonFunctions.TryEnterDataDbAsync(5000))
             {
                 MessageBox.Show("データベースがロックされており、ShowSRDataに失敗しました。もう一度やり直してみてください。");

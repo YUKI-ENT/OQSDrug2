@@ -128,6 +128,7 @@ namespace OQSDrug
         public Form1()
         {
             InitializeComponent();
+            InitializeAuthenticationMenu();
 
             // これがないと UiSync が null のままになる
             CommonFunctions.UiSync = SynchronizationContext.Current; // WindowsFormsSynchronizationContext
@@ -611,6 +612,7 @@ namespace OQSDrug
         // データベースの内容を読み込み、DataGridViewに表示
         private async Task reloadDataAsync(bool skipSql = false)
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.import_results")) return;
             if (forceSkipReload || skipReload)
             {
                 skipReload = false;
@@ -727,6 +729,7 @@ namespace OQSDrug
 
         private async void toolStripButtonSettings_Click(object sender, EventArgs e)
         {
+            if (!AppAuthentication.TryAuthorize(this, "settings.open", true)) return;
             int flowRevision = TryBeginSettingsDialog();
             if (flowRevision == 0) return;
             Interlocked.Increment(ref initializationRevision);

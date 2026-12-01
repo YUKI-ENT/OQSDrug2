@@ -708,6 +708,14 @@ namespace OQSDrug.Properties {
                 this["AutoPGDump"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool PGDumpIncludeMasters {
+            get { return (bool)this["PGDumpIncludeMasters"]; }
+            set { this["PGDumpIncludeMasters"] = value; }
+        }
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]

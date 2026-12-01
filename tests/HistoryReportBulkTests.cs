@@ -24,6 +24,12 @@ public static class HistoryReportBulkTests
     {
         try {
         app=Assembly.LoadFrom(args[0]); Directory.CreateDirectory(args[1]);
+        // These rendering tests construct forms without running Program.Main/login.
+        var fixtureUser=New("AppUser");
+        fixtureUser.GetType().GetField("Id",Flags).SetValue(fixtureUser,"render-test");
+        fixtureUser.GetType().GetField("DisplayName",Flags).SetValue(fixtureUser,"表示検証");
+        app.GetType("OQSDrug.AppAuthentication").GetField("Current",Flags).SetValue(null,fixtureUser);
+        TestAuthenticationForms(args[1],fixtureUser);
         Console.WriteLine("Reports"); TestReport(args[1]); Console.WriteLine("Integrated"); TestIntegratedViews(args[1]); Console.WriteLine("Bulk"); TestBulk(); Console.WriteLine("Face"); TestFace(args[1]);
         Console.WriteLine("PASS: history grouping/pagination/render, bulk selection/manual resend, consent tags and automatic duplicate suppression");
         } catch(Exception ex) { Console.WriteLine(ex.GetType().Name + ": " + ex.Message); Console.WriteLine(ex.StackTrace); if(ex.InnerException != null) Console.WriteLine(ex.InnerException.GetType().Name + ": " + ex.InnerException.Message); Environment.ExitCode=1; }
@@ -39,6 +45,39 @@ public static class HistoryReportBulkTests
             r["drugn"]="印字テスト錠「架空製薬」";r["ingren"]="架空の一般名";r["usagen"]="１日３回 朝昼夕食後";r["qua1"]="3";r["unit"]="錠";r["times"]="14";r["metridcl"]="21";t.Rows.Add(r);
         }
         return t;
+    }
+    static void TestAuthenticationForms(string output, object user)
+    {
+        var service=New("AuthenticationService","Host=127.0.0.1;Database=unused");
+        using(var login=(Form)New("AuthenticationLoginForm"))
+        using(var create=(Form)New("AuthenticationCreateUserForm",service,null))
+        using(var credentials=(Form)New("AuthenticationCredentialsForm",service,user,false))
+        {
+            var forms=new[]{login,create,credentials};
+            for(int i=0;i<forms.Length;i++)
+            {
+                var form=forms[i];form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-20000,-20000);
+                form.Show();form.PerformLayout();
+                if(i==2)
+                {
+                    var panel=(TableLayoutPanel)form.Controls[0];
+                    panel.Controls.OfType<CheckBox>().First(c=>c.Text=="TOTPを登録する").Checked=true;
+                    form.PerformLayout();
+                    Require(panel.Controls.OfType<TextBox>().Any(t=>t.ReadOnly && t.Text.Length==32),"TOTP enrollment key missing");
+                }
+                using(var image=new Bitmap(form.Width,form.Height))
+                {
+                    form.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+                    image.Save(Path.Combine(output,"authentication-"+i+".png"));
+                }
+                var layout=(TableLayoutPanel)form.Controls[0];
+                foreach(var control in layout.Controls.OfType<Control>().Where(c=>c.Visible))
+                    Require(control.Right<=layout.ClientSize.Width,"Authentication field clipped horizontally");
+                Require(layout.Controls.OfType<TextBox>().Count(t=>t.UseSystemPasswordChar)>0,"Password masking absent");
+                form.Hide();
+            }
+        }
+        Console.WriteLine("PASS: authentication form rendering, enrollment key and password masking");
     }
     static void TestReport(string output)
     {

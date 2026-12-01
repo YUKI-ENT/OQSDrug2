@@ -179,6 +179,9 @@
     <Setting Name="AutoPGDump" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">False</Value>
     </Setting>
+    <Setting Name="PGDumpIncludeMasters" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">True</Value>
+    </Setting>
     <Setting Name="YZspan" Type="System.Int32" Scope="User">
       <Value Profile="(Default)">6</Value>
     </Setting>

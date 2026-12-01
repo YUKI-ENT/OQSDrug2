@@ -28,6 +28,15 @@ namespace OQSDrug
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                // Upgrade the connection settings before authentication.
+                if (!Properties.Settings.Default.IsUpgrade)
+                {
+                    Properties.Settings.Default.Upgrade();
+                    Properties.Settings.Default.IsUpgrade = true;
+                    Properties.Settings.Default.Save();
+                }
+                using (var login = new AuthenticationLoginForm())
+                    if (login.ShowDialog() != DialogResult.OK) return;
                 Application.Run(new Form1());
             }
             finally

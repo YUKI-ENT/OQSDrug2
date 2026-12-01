@@ -32,6 +32,7 @@ namespace OQSDrug
 
         public Form2(Form1 parentForm)
         {
+            AppAuthentication.Service.Audit(AppAuthentication.Current, "settings.enter", admin: true);
             InitializeComponent();
             checkBoxImportNotification = new System.Windows.Forms.CheckBox
             {
@@ -369,8 +370,9 @@ namespace OQSDrug
 
         }
 
-        private void SaveSettings()
+        private bool SaveSettings()
         {
+            if (!AppAuthentication.TryAuthorize(this, "settings.save", true)) return false;
             bool accessProcessGuardChanged = Properties.Settings.Default.StopOnAccessProcess != checkBoxStopOnAccessProcess.Checked;
             Properties.Settings.Default.OQSDrugData = textBoxOQSDrugData.Text;
             Properties.Settings.Default.Datadyna =textBoxDatadyna.Text;
@@ -479,8 +481,7 @@ namespace OQSDrug
                 _ = AddLogAsync(Properties.Settings.Default.StopOnAccessProcess
                     ? "[設定] Access起動時のdatadyna.mdb取込停止を有効にしました。"
                     : "[設定] Access起動時のdatadyna.mdb取込停止を解除しました。ダイナミクスの自動識別は行いません。");
-
-
+            return true;
         }
 
         private void buttonOQSDrugData_Click(object sender, EventArgs e)
@@ -575,7 +576,7 @@ namespace OQSDrug
 
         private void buttonSaveExit_Click(object sender, EventArgs e)
         {
-            SaveSettings();
+            if (!SaveSettings()) return;
 
             this.Close();
         }
@@ -583,7 +584,7 @@ namespace OQSDrug
 
         private void buttonSave_Click(object sender, EventArgs e)
         {
-            SaveSettings();
+            if (!SaveSettings()) return;
             // 確認のためメッセージ表示
             MessageBox.Show("設定が保存されました");
         }
@@ -613,6 +614,7 @@ namespace OQSDrug
         /// </summary>
         private void buttonExport_Click(object sender, EventArgs e)
         {
+            if (!AppAuthentication.TryAuthorize(this, "settings.export", true)) return;
             string settingsFilePath;
 
             SaveFileDialog op = new SaveFileDialog();
@@ -637,6 +639,7 @@ namespace OQSDrug
         }
         private void buttonImport_Click(object sender, EventArgs e)
         {
+            if (!AppAuthentication.TryAuthorize(this, "settings.import", true)) return;
             OpenFileDialog op = new OpenFileDialog();
             op.Title = "設定ファイルの読込";
             op.FileName = "OQSDrug.config";
@@ -705,7 +708,7 @@ namespace OQSDrug
         
         private void buttonPGupload_Click(object sender, EventArgs e)
         {
-            SaveSettings();
+            if (!SaveSettings()) return;
 
             using (var uploadForm = new FormPGupload())
             {
@@ -831,7 +834,7 @@ namespace OQSDrug
             }
 
             // 設定保存（サーバー/ポート）
-            SaveSettings();
+            if (!SaveSettings()) return;
 
             // URL 組み立て
             string baseUrl = CommonFunctions.BuildLlmBaseUrl(

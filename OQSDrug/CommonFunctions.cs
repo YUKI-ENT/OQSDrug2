@@ -228,6 +228,7 @@ namespace OQSDrug
 
         public static async Task<bool> RetryClipboardSetTextAsync(string text)
         {
+            if (!await AppAuthentication.TryRecordAsync(null, "clipboard.copy")) return false;
             const int maxRetries = 10;
             const int baseDelayMs = 50;  // 50,100,150...
             const int timeoutMs = 2000;  // 1試行あたりのタイムアウト
@@ -3542,7 +3543,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             }
 
             // 7日超のバックアップを削除（ローカル時刻でOK）
-            CleanupOldBackups(folder, log);
+
 
             // 二重起動防止
             if (!_dumpGate.Wait(0))
@@ -3568,7 +3569,9 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                 }
 
                 // 出力ファイル名
-                string outFile = Path.Combine(folder, $"{PGdatabaseName}_{now:yyMMdd_HHmmss}.backup");
+                bool includeMasters = Properties.Settings.Default.PGDumpIncludeMasters;
+                string scope = includeMasters ? "with-masters" : "without-masters";
+                string outFile = Path.Combine(folder, $"{PGdatabaseName}_{now:yyMMdd_HHmmss}_{scope}.backup.oqs");
 
                 // 接続情報（Settings から取得）
                 string host = Properties.Settings.Default.PGaddress;
@@ -3582,10 +3585,11 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                 {
                     cts.CancelAfter(TimeSpan.FromMinutes(10));
 
-                    bool ok = await RunPgDumpAsync(outFile, host, port, user, db, password, cts.Token)
+                    bool ok = await RunPgDumpAsync(outFile, host, port, user, db, password, cts.Token, includeMasters)
                                   .ConfigureAwait(false);
                     if (ok)
                     {
+                        CleanupOldBackups(folder, log);
                         lastDumped = DateTime.Now; // ローカル時刻で保持
                         SafeLog(log, "[Backup] 完了: " + outFile);
                         return BackupOutcome.Success;
@@ -3610,15 +3614,8 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
 
         /// <summary>pg_dump 実行（.NET 4.8 対応、UI非依存）</summary>
         public static async Task<bool> RunPgDumpAsync(
-            string outFile, string host, int port, string user, string database, string password, CancellationToken cancel)
+            string outFile, string host, int port, string user, string database, string password, CancellationToken cancel, bool includeMasters = true)
         {
-            // 追加で除外したいテーブル
-            string[] extraExcludes = {
-                "drug_code_map",
-                "drug_code_map_version",
-                "drug_contraindication",
-                "drug_medis_generic"
-            };
             // サーバーのメジャーバージョンに合わせた実行ファイルを探す
             string pgDumpPath = await FindPgExecutableAsync("pg_dump.exe", host, port, user, password).ConfigureAwait(false);
             if (string.IsNullOrEmpty(pgDumpPath) || !File.Exists(pgDumpPath))
@@ -3631,17 +3628,12 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             sb.AppendFormat("-h {0} -p {1} -U {2} ", EscapeArg(host), port, EscapeArg(user));
             sb.Append("-F c -Z 9 --no-owner --no-privileges ");
 
-            // 既存: sgml_* を除外（スキーマ付き/なし両方）
-            sb.Append("-T \"sgml_*\" -T \"public.sgml_*\" ");
-
-            // 追加: 個別テーブルの除外（スキーマ付き/なし両方）
-            foreach (var name in extraExcludes)
+            if (!includeMasters)
             {
-                sb.AppendFormat("-T \"{0}\" -T \"public.{0}\" ", name);
+                foreach (string table in new[] { "sgml_*", "drug_code_map", "drug_code_map_version", "drug_contraindication", "drug_medis_generic" })
+                    sb.Append("--exclude-table=").Append(EscapeArg("public." + table)).Append(" ");
             }
-
-            // 出力先とデータベース名
-            sb.AppendFormat("-f \"{0}\" {1}", outFile, EscapeArg(database));
+            sb.Append(EscapeArg(database));
 
             var psi = new ProcessStartInfo
             {
@@ -3657,13 +3649,38 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             if (!string.IsNullOrEmpty(password))
                 psi.EnvironmentVariables["PGPASSWORD"] = password;
 
-            using (var proc = new Process { StartInfo = psi })
+            string publicKey;
+            using (var db = new NpgsqlConnection(new NpgsqlConnectionStringBuilder { Host=host, Port=port, Username=user, Password=password, Database=database }.ConnectionString))
             {
-                proc.Start();
-                // .NET 4.8 では WaitForExitAsync が無いので Task.Run で待機
-                await Task.Run(new Action(proc.WaitForExit), cancel);
-                return proc.ExitCode == 0;
+                await db.OpenAsync(cancel);
+                using (var cmd = new NpgsqlCommand("SELECT public_key FROM public.oqs_backup_config WHERE singleton", db))
+                    publicKey = await cmd.ExecuteScalarAsync(cancel) as string;
             }
+            if (publicKey == null) throw new InvalidOperationException("管理者メニューでバックアップ鍵を設定してください。");
+            string pending = outFile + "." + Guid.NewGuid().ToString("N") + ".partial";
+            try
+            {
+                using (var output = new FileStream(pending, FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using (var proc = new Process { StartInfo = psi })
+                {
+                    proc.Start();
+                    try
+                    {
+                        using (cancel.Register(() => { try { if (!proc.HasExited) proc.Kill(); } catch (InvalidOperationException) { } }))
+                        {
+                            var errors = proc.StandardError.ReadToEndAsync();
+                            await Task.Run(() => BackupCipher.Encrypt(proc.StandardOutput.BaseStream,output,publicKey));
+                            proc.WaitForExit(); await errors; cancel.ThrowIfCancellationRequested();
+                            if (proc.ExitCode != 0) return false;
+                            output.Flush(true);
+                        }
+                    }
+                    finally { if (!proc.HasExited) { proc.Kill(); proc.WaitForExit(); } }
+                }
+                File.Move(pending,outFile);
+                return true;
+            }
+            finally { if (File.Exists(pending)) File.Delete(pending); }
         }
 
         /// <summary>
@@ -3762,7 +3779,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
         {
             try
             {
-                foreach (var file in Directory.GetFiles(folder, $"{PGdatabaseName}_*.backup"))
+                foreach (var file in Directory.GetFiles(folder, $"{PGdatabaseName}_*.backup.oqs"))
                 {
                     var age = DateTime.Now - File.GetLastWriteTime(file);
                     if (age > Retention)
@@ -3787,7 +3804,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
 
         private static DateTime? GetLatestBackupTime(string folder)
         {
-            var files = Directory.GetFiles(folder, "OQSDrugData_*.backup");
+            var files = Directory.GetFiles(folder, $"{PGdatabaseName}_*.backup.oqs");
             if (files.Length == 0) return null;
             return files.Select(f => File.GetLastWriteTime(f)).Max();
         }

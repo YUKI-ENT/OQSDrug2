@@ -157,9 +157,10 @@ namespace OQSDrug
             pivotPrint.ToolTipText = "選択中の処方歴を印刷プレビュー";
             pivotPrint.Click += (s,e) =>
             {
+                if (!AppAuthentication.TryAuthorizePatient(this, "print.drug_preview", SelectedHistoryPatientId)) return;
                 if (tabControl1.SelectedTab == originalPage && prescriptionReport.CanPrint) prescriptionReport.ShowPreview();
                 else if (tabControl1.SelectedTab == tabPage1 && pivotPrintReady)
-                    HistoryReportView.ShowPreview(this, HistoryReport.WithMetadata(HistoryReport.Pivot("処方歴", 3, 6, dataGridViewFixed, dataGridViewDH), printPatient, printPeriod), true);
+                    HistoryReportView.ShowPreview(this, HistoryReport.WithMetadata(HistoryReport.Pivot("処方歴", 3, 6, dataGridViewFixed, dataGridViewDH), printPatient, printPeriod), true, SelectedHistoryPatientId);
             };
             tabControl1.SelectedIndexChanged += (s,e) => UpdateHistoryPrintState();
             prescriptionReport.ReportChanged += (s,e) => UpdateHistoryPrintState();
@@ -220,6 +221,7 @@ namespace OQSDrug
 
         public async Task LoadDataIntoComboBoxes()
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.drug_patient_list")) return;
             if (!await CommonFunctions.TryEnterDataDbAsync(5000))
             {
                 MessageBox.Show("データベースがロックされており、LoadDataIntoComboBoxes に失敗しました。もう一度やり直してみてください。");
@@ -495,6 +497,7 @@ namespace OQSDrug
 
         private async Task ShowDrugData(long PtID, bool preserveView = false)
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.drug_history", PtID)) return;
             int loadRevision = historyLoadState.Begin();
             prescriptionReport.ClearReport("読み込み中…");
             pivotPrintReady = false;
@@ -642,6 +645,7 @@ namespace OQSDrug
                                 int horizontal = hScrollBar1.Value;
                                 printPatient = HistoryReport.PatientCaption(selected.DisplayText);
                                 printPeriod = HistoryReport.OutputPeriod(rawTable, "didate", "metrmonth");
+                                prescriptionReport.PatientId = PtID;
                                 prescriptionReport.SetReport(HistoryReport.Drugs(rawTable, selected.DisplayText,
                                     (spanOff ? "全期間" : startDate + "以降") + (omitOff ? "・自施設を含む" : "・自施設を除外")));
                                 DrugHistoryData = pivoted;
@@ -1719,6 +1723,7 @@ namespace OQSDrug
                 long ptId = _parentForm.tempId;
 
                 // プロンプト
+                if (!await AppAuthentication.TryRecordAsync(this, "llm.manual_send", ptId)) return;
                 string prompt = textBoxDiseasePrompt.Text;
                 if (string.IsNullOrWhiteSpace(prompt))
                 {
@@ -1758,6 +1763,7 @@ namespace OQSDrug
 
         private async Task ShowLLMResult(long ptId, bool onlyRes = false)
         {
+            if (!await AppAuthentication.TryRecordAsync(this, "view.llm_result", ptId)) return;
             int expectedPromptVersion = promptRefreshVersion;
             try
             {
@@ -1830,6 +1836,7 @@ namespace OQSDrug
 
         private async void buttonPromptTpl_Click(object sender, EventArgs e)
         {
+            if (!AppAuthentication.TryAuthorize(this, "llm.templates.open", true)) return;
             //FormLLMsettingを開く
             using (var f = new FormLLMsetteing())
             {

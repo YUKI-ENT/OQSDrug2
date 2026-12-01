@@ -27,6 +27,9 @@ namespace OQSDrug
 
         private void FormQualificationImportViewer_Load(object sender, EventArgs e)
         {
+            if (!AppAuthentication.TryAuthorize(this, "view.qualification_import")) { Close(); return; }
+            foreach (var record in session.Records)
+                if (!AppAuthentication.TryAuthorizePatient(this, "view.qualification_import_patient", record.MatchedPatientId)) { Close(); return; }
             labelSummary.Text = $"{ImportedQualificationRecord.GetKindDisplayName(session.Kind)} 取込結果: {session.Records.Count}件";
 
             rows.Clear();
@@ -159,6 +162,8 @@ namespace OQSDrug
             try
             {
                 ToggleButtons(false);
+                foreach (var selected in selectedRows)
+                    if (!AppAuthentication.TryAuthorizePatient(this, "qualification.manual_send", selected.Record.MatchedPatientId)) return;
                 QualificationSendSummary summary = await sendAsync(selectedRows.Select(r => r.Record).ToList());
 
                 foreach (QualificationImportRow row in selectedRows)
@@ -233,6 +238,10 @@ namespace OQSDrug
             }
 
             var row = dgvQualifications.CurrentRow.DataBoundItem as QualificationImportRow;
+            if (row != null && !AppAuthentication.TryAuthorizePatient(this, "view.qualification_import_detail", row.Record.MatchedPatientId))
+            {
+                textBoxDetail.Clear(); return;
+            }
             textBoxDetail.Text = row == null ? string.Empty : row.Record.DetailText();
         }
 
