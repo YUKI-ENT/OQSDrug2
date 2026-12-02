@@ -22,6 +22,34 @@ namespace OQSDrug
             Controls.Add(Panel);
             FormClosing += (s, e) => { if (!Panel.Enabled && DialogResult == DialogResult.None) e.Cancel = true; };
         }
+        protected void UseSettingsTheme(string heading)
+        {
+            Panel.BackColor = Color.White;
+            var title = new Label { Text = heading, AutoSize = true, ForeColor = Color.MidnightBlue,
+                Font = new Font(Font.FontFamily, 15, FontStyle.Bold), Margin = new Padding(0, 0, 0, 10) };
+            int row = Panel.RowCount++;
+            Panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            Panel.Controls.Add(title, 0, row);
+            Panel.SetColumnSpan(title, 2);
+            Shown += (s,e) => {
+                foreach (var button in Panel.Controls.OfType<Button>().Where(b => b.DialogResult != DialogResult.Cancel))
+                {
+                    button.FlatStyle = FlatStyle.Flat;
+                    button.BackColor = Color.FromArgb(36,81,120);
+                    button.ForeColor = Color.White;
+                }
+                FitSettingsHeight();
+            };
+            Status.TextChanged += (s,e) => FitSettingsHeight();
+        }
+        protected void FitSettingsHeight()
+        {
+            if (!Visible) return;
+            int height = Panel.GetPreferredSize(new Size(ClientSize.Width, 0)).Height;
+            var area = Screen.FromControl(this).WorkingArea;
+            ClientSize = new Size(ClientSize.Width, Math.Min(height, area.Height - (Height - ClientSize.Height)));
+            if (Bottom > area.Bottom) Top = area.Bottom - Height;
+        }
         protected void Row(string label, Control control)
         {
             int row = Panel.RowCount++;
@@ -55,34 +83,45 @@ namespace OQSDrug
     internal sealed class AuthenticationLoginForm : AuthenticationFormBase
     {
         private readonly TextBox id, password, code;
-        private readonly Button login, setup, connection;
+        private readonly Button login, setup;
         internal AuthenticationLoginForm() : base("OQSDrug — ログイン")
         {
-            Row("", new Label { Text = "職員ごとのIDでログインしてください。\nTOTP未登録の場合、認証コードは空欄です。", AutoSize = true });
+            ClientSize = new Size(530, 345);
+            Row("", new Label { Text = "ログイン", Font = new Font(Font.FontFamily, 15, FontStyle.Bold), ForeColor = Color.MidnightBlue, AutoSize = true });
             id = Input("ユーザーID"); id.MaxLength = 64;
             password = Input("パスワード", true);
             code = Input("TOTPコード", true); code.MaxLength = 6;
+            var codeLabel = Panel.GetControlFromPosition(0, Panel.GetRow(code));
+            codeLabel.Visible = code.Visible = false;
+            id.TextChanged += (s,e) => { codeLabel.Visible = code.Visible = false; code.Clear(); };
+            password.TextChanged += (s,e) => { codeLabel.Visible = code.Visible = false; code.Clear(); };
             login = ActionButton("ログイン", LoginAsync); AcceptButton = login;
+            login.FlatStyle = FlatStyle.Flat; login.BackColor = Color.FromArgb(36, 81, 120); login.ForeColor = Color.White;
             setup = ActionButton("初回管理者を登録", async () =>
             {
                 var service = await ConnectAsync();
                 if (!await Task.Run(() => service.NeedsSetup())) throw new InvalidOperationException("管理者は登録済みです。ログインしてください。");
                 using (var form = new AuthenticationCreateUserForm(service, null)) form.ShowDialog(this);
+                await RefreshSetupAsync();
             });
-            connection = ActionButton("PostgreSQL接続設定", async () =>
+            setup.Enabled = false;
+            Shown += async (s,e) => await RefreshSetupAsync();
+            ActionButton("バックアップから復旧・PostgreSQL設定", async () =>
             {
-                using (var form = new AuthenticationConnectionForm()) form.ShowDialog(this);
-                await Task.CompletedTask;
-            });
-            ActionButton("バックアップから復旧", () =>
-            {
-                using (var f=new BackupForm(false)) f.ShowDialog(this);
-                return Task.CompletedTask;
+                using (var form = new FormPGupload(true)) form.ShowDialog(this);
+                code.Visible = codeLabel.Visible = false; code.Clear();
+                await RefreshSetupAsync();
             });
             Row("", Status);
             FormClosed += (s, e) => { password.Clear(); code.Clear(); };
         }
-        private async Task<AuthenticationService> ConnectAsync()
+        private async Task RefreshSetupAsync()
+        {
+            setup.Enabled = false;
+            try { var service = await ConnectAsync(false); setup.Enabled = await Task.Run(() => service.NeedsSetup()); }
+            catch (Exception) { Status.Text = "PostgreSQLの接続設定を確認してください。"; }
+        }
+        private async Task<AuthenticationService> ConnectAsync(bool initialize = true)
         {
             if (Properties.Settings.Default.DBtype != "pg") throw new InvalidOperationException("認証にはPostgreSQLが必要です。接続設定を確認してください。");
             var builder = new NpgsqlConnectionStringBuilder {
@@ -90,15 +129,23 @@ namespace OQSDrug
                 Username = Properties.Settings.Default.PGuser, Password = CommonFunctions.decodePassword(Properties.Settings.Default.PGpass),
                 Database = CommonFunctions.PGdatabaseName, Timeout = 5, CommandTimeout = 15 };
             var service = new AuthenticationService(builder.ConnectionString);
-            await Task.Run(() => service.Initialize());
+            if (initialize) await Task.Run(() => service.Initialize());
             return service;
         }
         private async Task LoginAsync()
         {
             var service = await ConnectAsync();
-            string userId = id.Text, pass = password.Text, otp = code.Text;
+            string userId = id.Text, pass = password.Text, otp = code.Visible ? code.Text : null;
             bool change = false;
-            var user = await Task.Run(() => service.Login(userId, pass, otp, out change));
+            AppUser user;
+            try { user = await Task.Run(() => service.Login(userId, pass, otp, out change)); }
+            catch (AuthenticationService.TotpRequiredException)
+            {
+                Panel.Controls.Cast<Control>().First(c => Panel.GetColumn(c) == 0 && Panel.GetRow(c) == Panel.GetRow(code)).Visible = true;
+                code.Visible = true;
+                BeginInvoke(new Action(() => code.Focus()));
+                throw new InvalidOperationException("認証アプリの6桁のコードを入力してください。");
+            }
             password.Clear(); code.Clear();
             if (change)
             {
@@ -107,37 +154,6 @@ namespace OQSDrug
             }
             AppAuthentication.Service = service; AppAuthentication.Current = user;
             DialogResult = DialogResult.OK; Close();
-        }
-    }
-
-    // Available before login only to recover the DB connection; no patient data or application settings are exposed.
-    internal sealed class AuthenticationConnectionForm : AuthenticationFormBase
-    {
-        internal AuthenticationConnectionForm() : base("認証用PostgreSQL接続設定")
-        {
-            Row("", new Label { Text = "既存のOQSDrug_dataに接続します。\nデータベースの新規作成は従来の設置手順で行ってください。", AutoSize = true });
-            var host = Input("サーバー"); host.Text = Properties.Settings.Default.PGaddress;
-            var port = Input("ポート"); port.Text = Properties.Settings.Default.PGport.ToString();
-            var user = Input("DB接続ユーザー"); user.Text = Properties.Settings.Default.PGuser;
-            var password = Input("DBパスワード", true);
-            // Do not reveal or prefill stored DB credentials to an unauthenticated user.
-            var save = ActionButton("接続確認して保存", async () =>
-            {
-                int value;
-                if (!int.TryParse(port.Text, out value) || value < 1 || value > short.MaxValue) throw new InvalidOperationException("有効なポートを指定してください。");
-                var builder = new NpgsqlConnectionStringBuilder { Host = host.Text.Trim(), Port = value, Username = user.Text.Trim(), Password = password.Text,
-                    Database = CommonFunctions.PGdatabaseName, Timeout = 5, CommandTimeout = 15 };
-                var service = new AuthenticationService(builder.ConnectionString);
-                await Task.Run(() => service.Initialize());
-                Properties.Settings.Default.PGaddress = builder.Host;
-                Properties.Settings.Default.PGport = (short)value;
-                Properties.Settings.Default.PGuser = builder.Username;
-                Properties.Settings.Default.PGpass = CommonFunctions.encodePassword(password.Text);
-                Properties.Settings.Default.DBtype = "pg"; Properties.Settings.Default.Save();
-                DialogResult = DialogResult.OK; Close();
-            });
-            AcceptButton = save; Row("", Status);
-            FormClosed += (s, e) => password.Clear();
         }
     }
 
@@ -167,13 +183,14 @@ namespace OQSDrug
         internal AuthenticationCredentialsForm(AuthenticationService service, AppUser user, bool forceChange = false) : base("パスワード・TOTP設定 — " + user.DisplayName)
         {
             ClientSize = new Size(620, 620);
-            var current = Input("現在のパスワード", true);
-            var currentCode = Input("現在のTOTPコード", true); currentCode.MaxLength = 6; currentCode.Enabled = user.TotpEnabled;
+            UseSettingsTheme("パスワード・TOTP設定");
             var passwordMenu = new Button { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
             Row("", passwordMenu);
-            var password = Input("新パスワード", true); var confirmation = Input("新パスワード確認", true);
             var totpMenu = new Button { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
             Row("", totpMenu);
+            var current = Input("現在のパスワード", true);
+            var currentCode = Input("現在のTOTPコード", true); currentCode.MaxLength = 6; currentCode.Enabled = user.TotpEnabled;
+            var password = Input("新パスワード", true); var confirmation = Input("新パスワード確認", true);
             var enroll = new CheckBox { Text = "TOTPを登録する", Enabled = !user.TotpEnabled, AutoSize = true }; Row("TOTP", enroll);
             var disable = new CheckBox { Text = "TOTPを解除する", Enabled = user.TotpEnabled && !forceChange, AutoSize = true }; Row("", disable);
             var qr = new PictureBox { Visible = false, SizeMode = PictureBoxSizeMode.CenterImage };
@@ -203,6 +220,7 @@ namespace OQSDrug
                 ShowRow(qr, enroll.Checked);
                 ShowRow(key, enroll.Checked); ShowRow(instructions, enroll.Checked); ShowRow(enrollmentCode, enroll.Checked);
                 enrollmentCode.Enabled = enroll.Checked; enrollmentCode.Clear();
+                FitSettingsHeight();
             };
             var save = ActionButton("保存", async () =>
             {
@@ -243,7 +261,9 @@ namespace OQSDrug
                 if (!configuringTotp) { enroll.Checked = false; disable.Checked = false; }
                 ShowRow(qr, enroll.Checked); ShowRow(key, enroll.Checked);
                 ShowRow(instructions, enroll.Checked); ShowRow(enrollmentCode, enroll.Checked);
-                ShowRow(currentCode, user.TotpEnabled);
+                ShowRow(current, changing || configuringTotp);
+                ShowRow(currentCode, user.TotpEnabled && (changing || configuringTotp));
+                FitSettingsHeight();
                 UpdateSave();
             }
             passwordMenu.Enabled = !forceChange;

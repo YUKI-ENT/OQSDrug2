@@ -19,10 +19,11 @@ namespace OQSDrug
     internal sealed partial class AuthenticationService
     {
         private readonly string connectionString;
+        private readonly string sessionCA = Properties.Settings.Default.PGTlsCA ?? "";
         internal AuthenticationService(string connectionString) { this.connectionString = connectionString; }
         private NpgsqlConnection Open()
         {
-            var conn = new NpgsqlConnection(connectionString);
+            var conn = CommonFunctions.CreatePgConnection(connectionString, sessionCA);
             try { conn.Open(); return conn; } catch { conn.Dispose(); throw; }
         }
         private static NpgsqlCommand Command(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, params object[] pairs)
@@ -74,7 +75,15 @@ namespace OQSDrug
             if (string.IsNullOrWhiteSpace(name) || name.Length > 100) throw new InvalidOperationException("表示名は1～100文字で入力してください。");
         }
         internal bool NeedsSetup()
-        { using (var c = Open()) using (var cmd = Command(c, null, "SELECT NOT EXISTS(SELECT 1 FROM public.oqs_app_users)")) return (bool)cmd.ExecuteScalar(); }
+        {
+            using (var c = Open())
+            {
+                using (var table = Command(c, null, "SELECT to_regclass('public.oqs_app_users') IS NULL"))
+                    if ((bool)table.ExecuteScalar()) return true;
+                using (var cmd = Command(c, null, "SELECT NOT EXISTS(SELECT 1 FROM public.oqs_app_users)"))
+                    return (bool)cmd.ExecuteScalar();
+            }
+        }
         internal void CreateUser(AppUser actor, string id, string name, string password, bool administrator)
         {
             id = (id ?? "").Trim().ToLowerInvariant();
@@ -102,6 +111,7 @@ namespace OQSDrug
             }
             finally { Array.Clear(material, 0, material.Length); }
         }
+        internal sealed class TotpRequiredException : Exception { }
         internal AppUser Login(string id, string password, string code, out bool mustChange, string action = "login")
         {
             mustChange = false;
@@ -136,6 +146,7 @@ namespace OQSDrug
                     bool valid = user != null && enabled && !locked && AuthenticationCrypto.Equal(material.Take(32).ToArray(), verifier);
                     if (valid && secret != null)
                     {
+                        if (action == "login" && code == null) throw new TotpRequiredException();
                         byte[] plain = AuthenticationCrypto.DecryptSecret(secret, material);
                         try { lastStep = AuthenticationCrypto.MatchTotp(plain, code, now, lastStep); valid = lastStep >= 0; }
                         finally { Array.Clear(plain, 0, plain.Length); }

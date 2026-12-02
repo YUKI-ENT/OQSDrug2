@@ -183,10 +183,6 @@ namespace OQSDrug
 
             checkBoxAutoStart.Checked = Properties.Settings.Default.AutoStart;
 
-            textBoxPGaddress.Text = Properties.Settings.Default.PGaddress;
-            textBoxPGport.Text = Properties.Settings.Default.PGport.ToString();
-            textBoxPGuser.Text = Properties.Settings.Default.PGuser;
-            textBoxPGpass.Text = decodePassword( Properties.Settings.Default.PGpass);
 
             checkBoxLLMHttps.Checked = Properties.Settings.Default.LLMuseHttps;
             textBoxLLMserver.Text = Properties.Settings.Default.LLMserver;
@@ -305,10 +301,6 @@ namespace OQSDrug
                 labelLLMtimeout.Enabled = false;
                 labelLLMapikey.Enabled = false;
 
-                textBoxPGaddress.Enabled = false;
-                textBoxPGport.Enabled = false;
-                textBoxPGuser.Enabled = false;
-                textBoxPGpass.Enabled = false;
                 textBoxLLMserver.Enabled = false;
                 textBoxLLMport.Enabled = false;
                 checkBoxLLMHttps.Enabled = false;
@@ -338,10 +330,6 @@ namespace OQSDrug
                 labelLLMtimeout.Enabled = true;
                 labelLLMapikey.Enabled = true;
 
-                textBoxPGaddress.Enabled = true;
-                textBoxPGport.Enabled = true;
-                textBoxPGuser.Enabled = true;
-                textBoxPGpass.Enabled = true;
                 textBoxLLMserver.Enabled = true;
                 textBoxLLMport.Enabled = true;
                 checkBoxLLMHttps.Enabled = true;
@@ -423,10 +411,6 @@ namespace OQSDrug
             Properties.Settings.Default.AutoStart = checkBoxAutoStart.Checked;
             Properties.Settings.Default.ImportNotificationEnabled = checkBoxImportNotification.Checked;
 
-            Properties.Settings.Default.PGaddress = textBoxPGaddress.Text;
-            Properties.Settings.Default.PGport    = Convert.ToInt16( textBoxPGport.Text);
-            Properties.Settings.Default.PGuser = textBoxPGuser.Text;
-            Properties.Settings.Default.PGpass = encodePassword(textBoxPGpass.Text);
 
             if(radioButtonMDB.Checked)
             {
@@ -729,10 +713,6 @@ namespace OQSDrug
                 labelPG3.Enabled = false;
                 labelPG4.Enabled = false;
 
-                textBoxPGaddress.Enabled = false;
-                textBoxPGport.Enabled = false;
-                textBoxPGuser.Enabled = false;
-                textBoxPGpass.Enabled = false;
 
                 checkBoxAI.Enabled = false;
                 textBoxLLMserver.Enabled = false;
@@ -760,10 +740,6 @@ namespace OQSDrug
                 labelPG3.Enabled = true;
                 labelPG4.Enabled = true;
 
-                textBoxPGaddress.Enabled = true;
-                textBoxPGport.Enabled = true;
-                textBoxPGuser.Enabled = true;
-                textBoxPGpass.Enabled = true;
 
                 checkBoxAI.Enabled = true;
                 textBoxLLMserver.Enabled = true;

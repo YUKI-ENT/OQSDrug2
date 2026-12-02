@@ -21,35 +21,137 @@ namespace OQSDrug
 {
     public partial class FormPGupload : Form
     {
-        string pgConnStr = $"Host={Properties.Settings.Default.PGaddress};" +
-                               $"Port={Properties.Settings.Default.PGport};" +
-                               $"Username={Properties.Settings.Default.PGuser};" +
-                               $"Password={decodePassword(Properties.Settings.Default.PGpass)};" +
-                               $"Database={CommonFunctions.PGdatabaseName}";
-
-        string adminConnStr = $"Host={Properties.Settings.Default.PGaddress};" +
-                              $"Port={Properties.Settings.Default.PGport};" +
-                              $"Username={Properties.Settings.Default.PGuser};" +
-                              $"Password={decodePassword(Properties.Settings.Default.PGpass)};" +
-                              "Database=postgres";
+        private static NpgsqlConnectionStringBuilder ConnectionFor(string database)
+        {
+            var settings = Properties.Settings.Default;
+            return new NpgsqlConnectionStringBuilder { Host = settings.PGaddress, Port = settings.PGport,
+                Username = settings.PGuser, Password = decodePassword(settings.PGpass), Database = database };
+        }
+        string pgConnStr => ConnectionFor(PGdatabaseName).ConnectionString;
+        string adminConnStr => ConnectionFor("postgres").ConnectionString;
         bool dbExists = false;
         // フォームのフィールドにキャンセルトークンを保持
         private CancellationTokenSource _cts;
         private bool _isRunning = false;
                 
-        public FormPGupload()
+        public FormPGupload() : this(false) { }
+
+        internal FormPGupload(bool recoveryOnly)
         {
-            AppAuthentication.Service.Audit(AppAuthentication.Current, "database.maintenance.open", admin: true);
             InitializeComponent();
+            if (LicenseManager.UsageMode == LicenseUsageMode.Designtime) return;
+            if (!recoveryOnly) AppAuthentication.Service.Audit(AppAuthentication.Current, "database.maintenance.open", admin: true);
+            groupBox4.Paint += PaintBackupCaption;
             SetBackupAvailability(false);
-            this.Load += async (s, e) => await CheckPostgreSQLConnectionAsync();
+            restoreBackup.Visible = recoveryOnly;
+            if (recoveryOnly)
+            {
+                foreach (Control item in Controls) item.Visible = item == connectionGroup;
+                ClientSize = new Size(connectionGroup.Right + connectionGroup.Left, connectionGroup.Bottom + connectionGroup.Top);
+            }
+            else Load += async (s, e) => await CheckPostgreSQLConnectionAsync();
+
+            var settings = Properties.Settings.Default;
+            string caFile = settings.PGTlsCA;
+            tlsCheck.Checked = !string.IsNullOrEmpty(caFile);
+            tlsFile.Text = caFile;
+            tlsCheck.CheckedChanged += (s,e) => restoreBackup.Enabled = false;
+            tlsBrowse.Click += (s,e) =>
+            {
+                using (var dlg = new OpenFileDialog { Title="管理者から受け取ったCA証明書を選択", Filter="CA証明書|*.crt;*.pem" })
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    tlsFile.Text = caFile = dlg.FileName;
+                    tlsCheck.Checked = true;
+                    restoreBackup.Enabled = false;
+                }
+            };
+            hostBox.Text = settings.PGaddress;
+            portBox.Text = settings.PGport.ToString();
+            userBox.Text = settings.PGuser;
+            if (!recoveryOnly) passBox.Text = decodePassword(settings.PGpass);
+            foreach (var field in new[] { hostBox,portBox,userBox,passBox }) field.TextChanged += (s,e) => restoreBackup.Enabled = false;
+            saveConnection.Click += async (s,e) =>
+            {
+                connectionGroup.Enabled = false;
+                try
+                {
+                    if (!short.TryParse(portBox.Text,out short number) || number < 1) throw new InvalidOperationException("ポートを確認してください。");
+                    var target = new NpgsqlConnectionStringBuilder { Host=hostBox.Text.Trim(), Port=number, Username=userBox.Text.Trim(),
+                        Password=passBox.Text, Database=recoveryOnly ? PGdatabaseName : "postgres", Timeout=5 };
+                    if (tlsCheck.Checked && !File.Exists(caFile)) throw new InvalidOperationException("CA証明書を選択してください。");
+                    string selectedCA = tlsCheck.Checked ? caFile : "";
+                    using (var db = CommonFunctions.CreatePgConnection(target.ConnectionString, selectedCA)) await db.OpenAsync();
+                    bool endSession = !recoveryOnly && (selectedCA != (settings.PGTlsCA ?? "") ||
+                        target.Host != settings.PGaddress || number != settings.PGport || target.Username != settings.PGuser ||
+                        passBox.Text != decodePassword(settings.PGpass));
+                    if (endSession && MessageBox.Show(this,
+                        "接続設定を保存してログアウトします。再起動後、新しい接続設定でログインしてください。",
+                        "接続設定の変更", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                    settings.PGTlsCA=selectedCA; settings.PGaddress=target.Host; settings.PGport=number; settings.PGuser=target.Username;
+                    settings.PGpass=encodePassword(passBox.Text); settings.DBtype="pg"; settings.Save();
+                    if (endSession) { Application.Exit(); return; }
+                    restoreBackup.Enabled=true;
+                    if (!recoveryOnly) await CheckPostgreSQLConnectionAsync();
+                    MessageBox.Show(this,"接続設定を保存しました。");
+                }
+                catch (Exception) { MessageBox.Show(this,"接続できません。接続先とDB認証情報、TLS利用時はCA証明書とサーバー名を確認してください。"); }
+                finally { connectionGroup.Enabled=true; }
+            };
+            restoreBackup.Click += async (s,e) => await RestoreFromBackupAsync(false);
         }
 
         private bool updatingBackupControls;
         private bool dumpInProgress;
 
+        private bool? registeredBackupKey;
+
+        private void PaintBackupCaption(object sender, PaintEventArgs e)
+        {
+            if (!registeredBackupKey.HasValue) return;
+            bool ready = registeredBackupKey.Value;
+            var g = e.Graphics;
+            int h = groupBox4.Font.Height;
+            var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            string prefix = "バックアップ｜";
+            string state = ready ? "登録済" : "未登録";
+            int x = (int)Math.Ceiling(g.DpiX / 24);
+            int icons = ready ? 2 : 1;
+            int captionWidth = TextRenderer.MeasureText(g, prefix, groupBox4.Font, Size.Empty, flags).Width;
+            int stateWidth = TextRenderer.MeasureText(g, state, groupBox4.Font, Size.Empty, flags).Width;
+            var area = new Rectangle(x, 0, captionWidth + icons * h + stateWidth + x, h);
+            using (var background = new SolidBrush(groupBox4.BackColor)) g.FillRectangle(background, area);
+            TextRenderer.DrawText(g, prefix, groupBox4.Font, new Point(x,0), groupBox4.ForeColor, flags);
+            x += captionWidth;
+            if (ready)
+            {
+                g.DrawImage(Properties.Resources.Key, x, 0, h, h);
+                g.DrawImage(Properties.Resources.Lock, x+h, 0, h, h);
+            }
+            else
+            {
+                // Draw an open shackle at the caption's DPI and font size.
+                var saved = g.Save();
+                g.TranslateTransform(x, 0);
+                g.ScaleTransform(h / 24f, h / 24f);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (var pen = new Pen(SystemColors.GrayText, 2))
+                using (var brush = new SolidBrush(SystemColors.GrayText))
+                {
+                    g.DrawArc(pen, 9, 3, 10, 10, 180, 180);
+                    g.DrawLine(pen, 9, 8, 9, 13);
+                    g.FillRectangle(brush, 4, 12, 13, 9);
+                }
+                g.Restore(saved);
+            }
+            TextRenderer.DrawText(g, state, groupBox4.Font, new Point(x + icons*h,0), groupBox4.ForeColor, flags);
+        }
+
         private void SetBackupAvailability(bool ready)
         {
+            registeredBackupKey = null;
+            groupBox4.Text = "バックアップ｜確認中";
+            buttonBackupKeys.Image = null;
             updatingBackupControls = true;
             buttonDump.Enabled = ready && !dumpInProgress;
             checkBoxScheduleDump.Enabled = ready;
@@ -70,11 +172,16 @@ namespace OQSDrug
                 if (IsDisposed) return;
                 bool ready = !string.IsNullOrWhiteSpace(key);
                 SetBackupAvailability(ready);
+                registeredBackupKey = ready;
+                groupBox4.Text = ready ? "バックアップ｜登録済" : "バックアップ｜未登録";
+                groupBox4.Invalidate();
+                buttonBackupKeys.Image = ready ? Properties.Resources.Lock : Properties.Resources.Key;
+                buttonBackupKeys.TextImageRelation = TextImageRelation.ImageBeforeText;
                 if (!ready) AddLog("[Backup] 「鍵の管理」でパスフレーズ付きの復旧用キーファイルを作成すると、バックアップが使えます。");
             }
             catch (Exception)
             {
-                if (!IsDisposed) AddLog("[Backup] バックアップ鍵を確認できません。接続とDB権限を確認してください。");
+                if (!IsDisposed) groupBox4.Text = "バックアップ　｜　鍵の状態を確認できません";
             }
         }
 
@@ -309,7 +416,7 @@ namespace OQSDrug
         private async Task MigrateDataAsync(CancellationToken ct, string connection)
         {
             using (var mdbConn = new OleDbConnection(connection))
-            using (var pgConn = new NpgsqlConnection(pgConnStr))
+            using (var pgConn = CommonFunctions.CreatePgConnection(pgConnStr))
             {
                 await mdbConn.OpenAsync();
                 await pgConn.OpenAsync();
@@ -554,7 +661,7 @@ namespace OQSDrug
 
         private async Task CreatePgDatabaseAsync(string dbName, CancellationToken ct)
         {
-            using (var conn = new NpgsqlConnection(adminConnStr))
+            using (var conn = CommonFunctions.CreatePgConnection(adminConnStr))
             {
                 await conn.OpenAsync(ct);
                 using (var cmd = new NpgsqlCommand($"CREATE DATABASE \"{dbName}\"", conn))
@@ -566,7 +673,7 @@ namespace OQSDrug
 
         private async Task ExecuteSqlAsync(string sql, CancellationToken ct)
         {
-            using (var conn = new NpgsqlConnection(pgConnStr))
+            using (var conn = CommonFunctions.CreatePgConnection(pgConnStr))
             {
                 await conn.OpenAsync(ct);
                 using (var cmd = new NpgsqlCommand(sql, conn))
@@ -604,191 +711,30 @@ namespace OQSDrug
         }
 
         // ▼ メイン：ダイアログでファイル選択→pg_restore実行
-        private async Task RestoreFromBackupAsync()
+        private async Task RestoreFromBackupAsync(bool admin = true)
         {
-            if (!AppAuthentication.TryAuthorize(this, "database.restore", true)) return;
-            AddLog("データのインポートを開始します");
-
-            try
+            if (admin && !AppAuthentication.TryAuthorize(this, "database.restore", true)) return;
+            using (var dlg = new OpenFileDialog { Title = "復元するバックアップを選択", Filter = BackupRecovery.ArchiveFilter })
             {
-                using (var ofd = new OpenFileDialog())
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (dlg.FileName.EndsWith(".backup.oqs", StringComparison.OrdinalIgnoreCase))
                 {
-                    ofd.Title = "復元するバックアップを選択";
-                    ofd.Filter = "暗号化バックアップ (*.backup.oqs)|*.backup.oqs|旧形式のバックアップ|*.backup;*.dump;*.custom|All files (*.*)|*.*";
-                    ofd.Multiselect = false;
-
-                    if (ofd.ShowDialog(this) != DialogResult.OK) return;
-
-                    string backupPath = ofd.FileName;
-                    if (!File.Exists(backupPath))
-                    {
-                        AddLog($"[Restore] ファイルが見つかりません: {backupPath}");
-                        return;
-                    }
-
-                    if (backupPath.EndsWith(".backup.oqs", StringComparison.OrdinalIgnoreCase))
-                    {
-                        using (var form = new BackupForm(true, backupPath)) form.ShowDialog(this);
-                        return;
-                    }
-
-                    // 接続情報（必要なら設定から取得）
-                    string host = Properties.Settings.Default.PGaddress;
-                    int port = Properties.Settings.Default.PGport;
-                    string user = Properties.Settings.Default.PGuser;
-                    string db = CommonFunctions.PGdatabaseName;
-                    string password = decodePassword(Properties.Settings.Default.PGpass); // ← 保管場所は任意（空でも実行は可）
-
-                    // 実行（キャンセルしたい場合はフォームに CancellationTokenSource を持たせて渡す）
-                    using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10))) // 10分上限例
-                    {
-                        string orgCaption = buttonImportSGML.Text;
-
-                        buttonImportSGML.Text = "インポート中";
-                        buttonImportSGML.Enabled = false;
-                        
-                        (bool ok, bool hadWarning) = await RunPgRestoreAsync(
-                            backupPath: backupPath,
-                            host: host, port: port, user: user, database: db, password: password,
-                            cancel: cts.Token).ConfigureAwait(true);
-
-                        string result;
-                        if (ok && hadWarning)
-                            result = "[Restore] 完了（警告: 一部警告が出ていますが、データはインポートされました）";
-                        else
-                            result = ok ? "[Restore] 完了" : "[Restore] 失敗";
-
-                        AddLog(result);
-
-                        buttonImportSGML.Text = orgCaption;
-                        buttonImportSGML.Enabled = true;
-
-                        MessageBox.Show(result);
-
-                    }
+                    using (var form = new BackupForm(admin, dlg.FileName)) form.ShowDialog(this);
+                    return;
                 }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message);
-                AddLog(ex.ToString());
+                var target = ConnectionFor(PGdatabaseName);
+                if (!BackupRecovery.ConfirmRestore(this, dlg.FileName, target)) return;
+                Enabled = false;
+                try
+                {
+                    await BackupRecovery.RestoreLegacy(dlg.FileName, target);
+                    MessageBox.Show(this, "復元しました。");
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message); }
+                finally { if (!IsDisposed) Enabled = true; }
             }
         }
 
-        // ▼ 実体：pg_restore を起動して出力をログへ反映
-        private async Task<(bool ok, bool hadWarning)> RunPgRestoreAsync(
-            string backupPath,
-            string host, int port, string user, string database, string password,
-            CancellationToken cancel,
-            IEnumerable<string> tables = null,   // null/空: 全復元, 指定あり: 部分復元
-            string schema = null,                // 例: "public"（任意）
-            bool clean = true,                   // 既存を落として作り直す
-            bool noOwner = true,                 // 所有者/権限は復元しない
-            int jobs = 2                         // 並列度
-)
-        {
-            try
-            {
-                string pgRestorePath = await CommonFunctions.FindPgExecutableAsync("pg_restore.exe", host, port, user, password).ConfigureAwait(false);
-                if (string.IsNullOrEmpty(pgRestorePath) || !File.Exists(pgRestorePath))
-                {
-                    AddLog($"[Restore] pg_restore が見つかりません");
-                    return (false, false);
-                }
-                if (!File.Exists(backupPath))
-                {
-                    AddLog($"[Restore] バックアップが見つかりません: {backupPath}");
-                    return (false, false);
-                }
-
-                var sb = new StringBuilder();
-                sb.AppendFormat("-h \"{0}\" -p {1} -U \"{2}\" -d \"{3}\" ", host, port, user, database);
-                if (clean) sb.Append("--clean --if-exists ");
-                if (noOwner) sb.Append("--no-owner --no-privileges ");
-                if (jobs > 1) sb.AppendFormat("--jobs={0} ", jobs);
-                sb.Append("--verbose ");
-
-                if (!string.IsNullOrWhiteSpace(schema))
-                    sb.AppendFormat("-n \"{0}\" ", schema);
-
-                if (tables != null)
-                {
-                    foreach (var t in tables.Where(s => !string.IsNullOrWhiteSpace(s)))
-                        sb.AppendFormat("-t \"{0}\" ", t);   // 例: public.ai_prompt_tpl
-                }
-
-                sb.AppendFormat("\"{0}\"", backupPath);
-
-                var psi = new ProcessStartInfo
-                {
-                    FileName = pgRestorePath,
-                    Arguments = sb.ToString(),
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                };
-                if (!string.IsNullOrEmpty(password))
-                    psi.EnvironmentVariables["PGPASSWORD"] = password;
-
-                AddLog($"[Restore] 実行: {psi.FileName} {psi.Arguments}");
-
-                var (exitCode, output) = await RunProcessWithLogsCaptureAsync(psi, cancel).ConfigureAwait(false);
-
-                // exitCode == 0 : success
-                if (exitCode == 0)
-                {
-                    AddLog("[Restore] 終了コード: 0 (OK)");
-                    return (true, false);
-                }
-
-                // 非ゼロだが出力に ERROR/FATAL が含まれない場合は警告として扱う
-                var up = (output ?? "").ToUpperInvariant();
-                if (!up.Contains("ERROR") && !up.Contains("FATAL"))
-                {
-                    AddLog($"[Restore] 終了コード: {exitCode} (警告扱い)");
-                    return (true, true);
-                }
-
-                AddLog($"[Restore] 終了コード: {exitCode} (エラー)");
-                return (false, false);
-            }
-            catch (OperationCanceledException)
-            {
-                AddLog("[Restore] キャンセルされました");
-                return (false, false);
-            }
-            catch (Exception ex)
-            {
-                AddLog($"[Restore] 例外: {ex.GetType().Name} / {ex.Message}");
-                return (false, false);
-            }
-        }
-
-        // プロセス出力をキャプチャして終了コードと出力文字列を返す。呼び出し側でログ化する。
-        private async Task<(int exitCode, string output)> RunProcessWithLogsCaptureAsync(ProcessStartInfo psi, CancellationToken cancel)
-        {
-            using (var proc = new Process { StartInfo = psi, EnableRaisingEvents = true })
-            {
-                var tcsExit = new TaskCompletionSource<int>();
-                var sb = new StringBuilder();
-                proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) { sb.AppendLine(e.Data); AddLog(e.Data); } };
-                proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) { sb.AppendLine(e.Data); AddLog(e.Data); } };
-                proc.Exited += (_, __) => { try { tcsExit.TrySetResult(proc.ExitCode); } catch { } };
-
-                if (!proc.Start()) { AddLog("[Restore] プロセス起動に失敗"); return (-1, string.Empty); }
-                proc.BeginOutputReadLine();
-                proc.BeginErrorReadLine();
-
-                using (cancel.Register(() => { try { if (!proc.HasExited) proc.Kill(); } catch { } }))
-                {
-                    int exit = await tcsExit.Task;
-                    return (exit, sb.ToString());
-                }
-            }
-        }
-
-        
         private async void buttonDump_Click(object sender, EventArgs e)
         {
             if (!AppAuthentication.TryAuthorize(this, "database.backup", true)) return;

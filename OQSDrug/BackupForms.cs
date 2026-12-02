@@ -11,30 +11,79 @@ namespace OQSDrug
         private readonly TextBox password, otp, phrase, confirm;
         private readonly bool admin;
         private readonly string selectedArchive;
-        internal BackupForm(bool admin, string selectedArchive = null) : base(selectedArchive != null ? "暗号化バックアップの復元" : admin ? "バックアップ鍵の管理・復元" : "バックアップから復旧")
+        internal enum KeyOperation { Menu, Export, Import, View }
+        internal BackupForm(bool admin, string selectedArchive = null, KeyOperation operation = KeyOperation.Menu) : base(selectedArchive != null ? "暗号化バックアップの復元" : admin ? "バックアップ鍵の管理" : "バックアップから復旧")
         {
             this.admin = admin;
             this.selectedArchive = selectedArchive;
-            ClientSize = new System.Drawing.Size(680, admin && selectedArchive == null ? 720 : 480);
+            ClientSize = new System.Drawing.Size(660, 370);
+            UseSettingsTheme(operation == KeyOperation.Export ? "復旧用キーファイルの保存" :
+                operation == KeyOperation.Import ? "秘密鍵のインポート" :
+                operation == KeyOperation.View ? "秘密鍵の表示" : Text);
+            if (admin && selectedArchive == null && operation == KeyOperation.Menu)
+            {
+                var facility = new Label { AutoSize=true, Text="確認中…" };
+                var personal = new Label { AutoSize=true, Text="確認中…" };
+                Row("バックアップの暗号化", facility);
+                Row("自分の復元用秘密鍵", personal);
+                Button export = null, view = null;
+                export = ActionButton("秘密鍵をエクスポート（ファイルに保存）", () => OpenOperation(KeyOperation.Export));
+                var import = ActionButton("秘密鍵をインポート（自分のIDに登録）", () => OpenOperation(KeyOperation.Import));
+                view = ActionButton("秘密鍵を表示", () => OpenOperation(KeyOperation.View));
+                foreach (var button in new[] { export,import,view })
+                {
+                    button.Image = Properties.Resources.Key;
+                    button.TextImageRelation = TextImageRelation.ImageBeforeText;
+                }
+                async Task RefreshKeys()
+                {
+                    export.Enabled = view.Enabled = false;
+                    try
+                    {
+                        var state = await Task.Run(() => AppAuthentication.Service.BackupKeyStatus(AppAuthentication.Current));
+                        if (IsDisposed) return;
+                        facility.Text = state.facility ? "登録済み" : "未登録（鍵ペアを新規作成してください）";
+                        facility.Image = state.facility ? Properties.Resources.Lock : null;
+                        facility.ImageAlign = System.Drawing.ContentAlignment.MiddleLeft;
+                        if (state.facility) facility.Text = "　　 登録済み";
+                        personal.Text = state.personal ? "登録済み・復元できます" : "未登録";
+                        export.Text = state.facility ? "秘密鍵をエクスポート（ファイルに保存）" : "🔑🔐 鍵ペアを新規作成";
+                        export.Image = state.facility ? Properties.Resources.Key : null;
+                        export.Enabled = !state.facility || state.personal;
+                        view.Enabled = state.personal;
+                    }
+                    catch (Exception) { facility.Text = personal.Text = "確認できません"; }
+                }
+                async Task OpenOperation(KeyOperation selected)
+                {
+                    using (var form = new BackupForm(true,null,selected)) form.ShowDialog(this);
+                    await RefreshKeys();
+                }
+                Shown += async (s,e) => await RefreshKeys();
+                Row("",Status);
+                return;
+            }
             if (admin)
             {
                 password = Input("管理者パスワード",true);
-                otp = Input("登録済みTOTP",true);
+                if (AppAuthentication.Current.TotpEnabled) otp = Input("現在のTOTPコード",true);
             }
             if (selectedArchive != null) Row("バックアップ", new Label { Text = Path.GetFileName(selectedArchive), AutoSize = true });
-            else phrase = Input("復旧用パスフレーズ",true);
+            if (operation == KeyOperation.Export || operation == KeyOperation.Import || !admin) phrase = Input("復旧用パスフレーズ",true);
             if (admin && selectedArchive == null)
             {
-                confirm = Input("パスフレーズの確認",true);
-                ActionButton("復旧用ファイルを保存（初回は施設鍵を作成）", Create);
-                ActionButton("既存の復旧用ファイルを自分の管理者IDに登録", Import);
-                ActionButton("自分の管理者IDで秘密鍵を表示", async () =>
+                if (operation == KeyOperation.Export) confirm = Input("パスフレーズの確認",true);
+                if (operation == KeyOperation.Export) ActionButton("復旧用ファイルを保存（初回は施設鍵を作成）", Create);
+                if (operation == KeyOperation.Import) ActionButton("既存の復旧用ファイルを自分の管理者IDに登録", Import);
+                if (operation == KeyOperation.View) ActionButton("自分の管理者IDで秘密鍵を表示", async () =>
                 {
                     string key = await AdminKey();
                     using (var f = new Form { Text="バックアップ秘密鍵", Width=620, Height=390, StartPosition=FormStartPosition.CenterParent })
                     using (var box = new TextBox { Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical,Text=key })
                     { f.Controls.Add(box); f.ShowDialog(this); box.Clear(); }
                 });
+                Row("",Status);
+                return;
             }
             Row("", new Label { Text = "復元先はPostgreSQL設定で指定した OQSDrug_data です。", AutoSize = true });
             ActionButton(admin ? "管理者認証でバックアップを復元" : "復旧用ファイルでバックアップを復元",Restore);
@@ -42,8 +91,8 @@ namespace OQSDrug
         }
         private Task<string> AdminKey(string import=null, Action<string> save=null)
         {
-            string pass=password.Text,code=otp.Text;
-            password.Clear(); otp.Clear();
+            string pass=password.Text,code=otp?.Text ?? "";
+            password.Clear(); otp?.Clear();
             return Task.Run(() => AppAuthentication.Service.AdminBackupKey(AppAuthentication.Current,pass,code,import,save));
         }
         private string Choose(string filter)
@@ -106,11 +155,11 @@ namespace OQSDrug
             };
             string archive=selectedArchive ?? Choose("暗号化バックアップ|*.backup.oqs");
             if (archive==null) return;
-            if (MessageBox.Show(this,target.Host+":"+target.Port+" / "+target.Database+" に復元しますか？","復元先確認",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
+            if (!BackupRecovery.ConfirmRestore(this,archive,target)) return;
             string key=admin ? await AdminKey() : await ReadKey();
             if (key==null) return;
             if (admin) await AppAuthentication.RecordAsync("backup.restore");
-            await BackupRecovery.Restore(archive,key,target);
+            await BackupRecovery.RestoreConfirmed(archive,key,target);
             MessageBox.Show(this,"復元しました。復元した職員IDでログインしてください。");
         }
     }

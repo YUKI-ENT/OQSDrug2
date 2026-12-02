@@ -519,6 +519,27 @@ namespace OQSDrug
 
         // Access/PG 併用対策関数
 
+        internal static NpgsqlConnection CreatePgConnection(string connection, string caFile = null)
+        {
+            var builder = new NpgsqlConnectionStringBuilder(connection);
+            caFile = caFile ?? Properties.Settings.Default.PGTlsCA;
+            if (!string.IsNullOrEmpty(caFile))
+            {
+                builder.SslMode = SslMode.VerifyFull;
+                builder.RootCertificate = caFile;
+            }
+            return new NpgsqlConnection(builder.ConnectionString);
+        }
+
+        internal static void ConfigurePgTls(ProcessStartInfo process)
+        {
+            string caFile = Properties.Settings.Default.PGTlsCA;
+            if (string.IsNullOrEmpty(caFile)) return;
+            process.EnvironmentVariables["PGSSLMODE"] = "verify-full";
+            process.EnvironmentVariables["PGSSLROOTCERT"] = caFile;
+            process.EnvironmentVariables["PGGSSENCMODE"] = "disable";
+        }
+
         public static IDbConnection GetDbConnection(bool ReadOnly = true)
         {
             if (Properties.Settings.Default.DBtype == "pg")
@@ -528,7 +549,7 @@ namespace OQSDrug
                                  $"Username={Properties.Settings.Default.PGuser};" +
                                  $"Password={decodePassword(Properties.Settings.Default.PGpass)};" +
                                  $"Database={PGdatabaseName}";
-                return new NpgsqlConnection(connStr);
+                return CommonFunctions.CreatePgConnection(connStr);
             }
             else
             {
@@ -673,7 +694,7 @@ namespace OQSDrug
             try
             {
                 using (var cts = new CancellationTokenSource(timeoutMs))
-                using (var conn = new Npgsql.NpgsqlConnection(fullConnStr))
+                using (var conn = CommonFunctions.CreatePgConnection(fullConnStr))
                 {
                     // --- 接続（タイムアウトあり） ---
                     var openTask = conn.OpenAsync(cts.Token);
@@ -3614,7 +3635,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
 
         internal static async Task<string> ReadBackupPublicKeyAsync(string connection, CancellationToken cancel = default(CancellationToken))
         {
-            using (var db = new NpgsqlConnection(connection))
+            using (var db = CommonFunctions.CreatePgConnection(connection))
             using (var cmd = new NpgsqlCommand("SELECT public_key FROM public.oqs_backup_config WHERE singleton", db))
             {
                 await db.OpenAsync(cancel).ConfigureAwait(false);
@@ -3663,6 +3684,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             // パスワードは環境変数で渡す（コマンドラインに残さない）
             if (!string.IsNullOrEmpty(password))
                 psi.EnvironmentVariables["PGPASSWORD"] = password;
+            ConfigurePgTls(psi);
 
             string pending = outFile + "." + Guid.NewGuid().ToString("N") + ".partial";
             try
@@ -3707,7 +3729,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                     Timeout = timeoutSeconds
                 };
 
-                using (var conn = new NpgsqlConnection(csb.ConnectionString))
+                using (var conn = CommonFunctions.CreatePgConnection(csb.ConnectionString))
                 {
                     await conn.OpenAsync();
                     using (var cmd = new NpgsqlCommand("SHOW server_version", conn))
@@ -3860,6 +3882,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             };
             if (!string.IsNullOrEmpty(password))
                 psi.EnvironmentVariables["PGPASSWORD"] = password;
+            ConfigurePgTls(psi);
 
             using (var p = new Process { StartInfo = psi, EnableRaisingEvents = false })
             {

@@ -128,6 +128,9 @@
     <Setting Name="RSBXmlConvertToShiftJis" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">True</Value>
     </Setting>
+    <Setting Name="PGTlsCA" Type="System.String" Scope="User">
+      <Value Profile="(Default)"></Value>
+    </Setting>
     <Setting Name="PGaddress" Type="System.String" Scope="User">
       <Value Profile="(Default)">192.168.0.1</Value>
     </Setting>

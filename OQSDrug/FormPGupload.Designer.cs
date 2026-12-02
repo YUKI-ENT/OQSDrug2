@@ -54,6 +54,21 @@
             this.checkBoxScheduleDump = new System.Windows.Forms.CheckBox();
             this.label5 = new System.Windows.Forms.Label();
             this.buttonListContent = new System.Windows.Forms.Button();
+            this.connectionGroup = new System.Windows.Forms.GroupBox();
+            this.hostLabel = new System.Windows.Forms.Label();
+            this.hostBox = new System.Windows.Forms.TextBox();
+            this.portLabel = new System.Windows.Forms.Label();
+            this.portBox = new System.Windows.Forms.TextBox();
+            this.userLabel = new System.Windows.Forms.Label();
+            this.userBox = new System.Windows.Forms.TextBox();
+            this.passLabel = new System.Windows.Forms.Label();
+            this.passBox = new System.Windows.Forms.TextBox();
+            this.saveConnection = new System.Windows.Forms.Button();
+            this.restoreBackup = new System.Windows.Forms.Button();
+            this.tlsCheck = new System.Windows.Forms.CheckBox();
+            this.tlsFile = new System.Windows.Forms.TextBox();
+            this.tlsBrowse = new System.Windows.Forms.Button();
+            this.connectionGroup.SuspendLayout();
             this.groupBox1.SuspendLayout();
             this.groupBox2.SuspendLayout();
             this.groupBox3.SuspendLayout();
@@ -75,7 +90,7 @@
             // 
             // textBoxStatus
             // 
-            this.textBoxStatus.Location = new System.Drawing.Point(574, 12);
+            this.textBoxStatus.Location = new System.Drawing.Point(574, 144);
             this.textBoxStatus.Multiline = true;
             this.textBoxStatus.Name = "textBoxStatus";
             this.textBoxStatus.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
@@ -87,7 +102,7 @@
             this.labelServer.Enabled = false;
             this.labelServer.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.labelServer.Font = new System.Drawing.Font("Meiryo UI", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(128)));
-            this.labelServer.Location = new System.Drawing.Point(12, 28);
+            this.labelServer.Location = new System.Drawing.Point(12, 160);
             this.labelServer.Name = "labelServer";
             this.labelServer.Size = new System.Drawing.Size(275, 30);
             this.labelServer.TabIndex = 4;
@@ -99,7 +114,7 @@
             this.labelDB.Enabled = false;
             this.labelDB.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.labelDB.Font = new System.Drawing.Font("Meiryo UI", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(128)));
-            this.labelDB.Location = new System.Drawing.Point(293, 28);
+            this.labelDB.Location = new System.Drawing.Point(293, 160);
             this.labelDB.Name = "labelDB";
             this.labelDB.Size = new System.Drawing.Size(255, 30);
             this.labelDB.TabIndex = 5;
@@ -140,7 +155,7 @@
             this.groupBox1.Controls.Add(this.label2);
             this.groupBox1.Controls.Add(this.buttonCreate);
             this.groupBox1.Font = new System.Drawing.Font("Meiryo UI", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(128)));
-            this.groupBox1.Location = new System.Drawing.Point(12, 64);
+            this.groupBox1.Location = new System.Drawing.Point(12, 196);
             this.groupBox1.Name = "groupBox1";
             this.groupBox1.Size = new System.Drawing.Size(556, 90);
             this.groupBox1.TabIndex = 9;
@@ -181,7 +196,7 @@
             this.groupBox2.Controls.Add(this.label1);
             this.groupBox2.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.groupBox2.Font = new System.Drawing.Font("Meiryo UI", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(128)));
-            this.groupBox2.Location = new System.Drawing.Point(12, 160);
+            this.groupBox2.Location = new System.Drawing.Point(12, 292);
             this.groupBox2.Name = "groupBox2";
             this.groupBox2.Size = new System.Drawing.Size(556, 182);
             this.groupBox2.TabIndex = 10;
@@ -203,7 +218,7 @@
             // buttonClose
             // 
             this.buttonClose.Font = new System.Drawing.Font("Meiryo UI", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(128)));
-            this.buttonClose.Location = new System.Drawing.Point(775, 579);
+            this.buttonClose.Location = new System.Drawing.Point(775, 711);
             this.buttonClose.Name = "buttonClose";
             this.buttonClose.Size = new System.Drawing.Size(129, 41);
             this.buttonClose.TabIndex = 11;
@@ -243,7 +258,7 @@
             this.groupBox3.Controls.Add(this.label4);
             this.groupBox3.Controls.Add(this.buttonImportSGML);
             this.groupBox3.Font = new System.Drawing.Font("Meiryo UI", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(128)));
-            this.groupBox3.Location = new System.Drawing.Point(12, 348);
+            this.groupBox3.Location = new System.Drawing.Point(12, 480);
             this.groupBox3.Name = "groupBox3";
             this.groupBox3.Size = new System.Drawing.Size(556, 107);
             this.groupBox3.TabIndex = 13;
@@ -271,7 +286,7 @@
             this.groupBox4.Controls.Add(this.label5);
             this.groupBox4.Controls.Add(this.buttonDump);
             this.groupBox4.Font = new System.Drawing.Font("Meiryo UI", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(128)));
-            this.groupBox4.Location = new System.Drawing.Point(12, 474);
+            this.groupBox4.Location = new System.Drawing.Point(12, 606);
             this.groupBox4.Name = "groupBox4";
             this.groupBox4.Size = new System.Drawing.Size(556, 146);
             this.groupBox4.TabIndex = 14;
@@ -342,9 +357,79 @@
             // 
             // FormPGupload
             // 
+            this.connectionGroup.Name = "connectionGroup";
+            this.connectionGroup.Location = new System.Drawing.Point(12, 8);
+            this.connectionGroup.Size = new System.Drawing.Size(894, 120);
+            this.connectionGroup.Text = "PostgreSQL接続設定";
+            this.hostLabel.Name = "hostLabel";
+            this.hostLabel.Location = new System.Drawing.Point(10, 22);
+            this.hostLabel.Size = new System.Drawing.Size(60, 20);
+            this.hostLabel.Text = "サーバー";
+            this.tlsCheck.Name = "tlsCheck";
+            this.tlsCheck.Location = new System.Drawing.Point(10, 78);
+            this.tlsCheck.Size = new System.Drawing.Size(190, 28);
+            this.tlsCheck.Text = "TLSでサーバー証明書を検証";
+            this.connectionGroup.Controls.Add(this.tlsCheck);
+            this.tlsFile.Name = "tlsFile";
+            this.tlsFile.Location = new System.Drawing.Point(210, 78);
+            this.tlsFile.Size = new System.Drawing.Size(440, 28);
+            this.tlsFile.Text = "";
+            this.connectionGroup.Controls.Add(this.tlsFile);
+            this.tlsFile.ReadOnly = true;
+            this.tlsBrowse.Name = "tlsBrowse";
+            this.tlsBrowse.Location = new System.Drawing.Point(665, 78);
+            this.tlsBrowse.Size = new System.Drawing.Size(160, 28);
+            this.tlsBrowse.Text = "CA証明書を選択…";
+            this.connectionGroup.Controls.Add(this.tlsBrowse);
+            this.connectionGroup.Controls.Add(this.hostLabel);
+            this.hostBox.Name = "hostBox";
+            this.hostBox.Location = new System.Drawing.Point(10, 44);
+            this.hostBox.Size = new System.Drawing.Size(157, 22);
+            this.connectionGroup.Controls.Add(this.hostBox);
+            this.portLabel.Name = "portLabel";
+            this.portLabel.Location = new System.Drawing.Point(178, 22);
+            this.portLabel.Size = new System.Drawing.Size(50, 20);
+            this.portLabel.Text = "Port";
+            this.connectionGroup.Controls.Add(this.portLabel);
+            this.portBox.Name = "portBox";
+            this.portBox.Location = new System.Drawing.Point(178, 44);
+            this.portBox.Size = new System.Drawing.Size(55, 22);
+            this.connectionGroup.Controls.Add(this.portBox);
+            this.userLabel.Name = "userLabel";
+            this.userLabel.Location = new System.Drawing.Point(245, 22);
+            this.userLabel.Size = new System.Drawing.Size(85, 20);
+            this.userLabel.Text = "ユーザー名";
+            this.connectionGroup.Controls.Add(this.userLabel);
+            this.userBox.Name = "userBox";
+            this.userBox.Location = new System.Drawing.Point(245, 44);
+            this.userBox.Size = new System.Drawing.Size(130, 22);
+            this.connectionGroup.Controls.Add(this.userBox);
+            this.passLabel.Name = "passLabel";
+            this.passLabel.Location = new System.Drawing.Point(387, 22);
+            this.passLabel.Size = new System.Drawing.Size(80, 20);
+            this.passLabel.Text = "パスワード";
+            this.connectionGroup.Controls.Add(this.passLabel);
+            this.passBox.Name = "passBox";
+            this.passBox.Location = new System.Drawing.Point(387, 44);
+            this.passBox.Size = new System.Drawing.Size(140, 22);
+            this.connectionGroup.Controls.Add(this.passBox);
+            this.saveConnection.Name = "saveConnection";
+            this.saveConnection.Location = new System.Drawing.Point(542, 36);
+            this.saveConnection.Size = new System.Drawing.Size(140, 32);
+            this.saveConnection.Text = "接続確認して保存";
+            this.connectionGroup.Controls.Add(this.saveConnection);
+            this.restoreBackup.Name = "restoreBackup";
+            this.restoreBackup.Location = new System.Drawing.Point(692, 36);
+            this.restoreBackup.Size = new System.Drawing.Size(185, 32);
+            this.restoreBackup.Text = "バックアップから復元";
+            this.connectionGroup.Controls.Add(this.restoreBackup);
+            this.passBox.UseSystemPasswordChar = true;
+            this.restoreBackup.Enabled = false;
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(916, 632);
+            this.ClientSize = new System.Drawing.Size(928, 764);
+            this.AutoScroll = true;
+            this.Controls.Add(this.connectionGroup);
             this.Controls.Add(this.groupBox4);
             this.Controls.Add(this.groupBox3);
             this.Controls.Add(this.buttonClose);
@@ -365,6 +450,8 @@
             this.groupBox3.PerformLayout();
             this.groupBox4.ResumeLayout(false);
             this.groupBox4.PerformLayout();
+            this.connectionGroup.ResumeLayout(false);
+            this.connectionGroup.PerformLayout();
             this.ResumeLayout(false);
             this.PerformLayout();
 
@@ -397,5 +484,19 @@
         private System.Windows.Forms.CheckBox checkBoxIncludeMasters;
         private System.Windows.Forms.CheckBox checkBoxScheduleDump;
         private System.Windows.Forms.Button buttonListContent;
+        private System.Windows.Forms.GroupBox connectionGroup;
+        private System.Windows.Forms.Label hostLabel;
+        private System.Windows.Forms.TextBox hostBox;
+        private System.Windows.Forms.Label portLabel;
+        private System.Windows.Forms.TextBox portBox;
+        private System.Windows.Forms.Label userLabel;
+        private System.Windows.Forms.TextBox userBox;
+        private System.Windows.Forms.Label passLabel;
+        private System.Windows.Forms.TextBox passBox;
+        private System.Windows.Forms.Button saveConnection;
+        private System.Windows.Forms.Button restoreBackup;
+        private System.Windows.Forms.CheckBox tlsCheck;
+        private System.Windows.Forms.TextBox tlsFile;
+        private System.Windows.Forms.Button tlsBrowse;
     }
 }

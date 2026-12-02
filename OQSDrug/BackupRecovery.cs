@@ -9,6 +9,17 @@ namespace OQSDrug
 {
     internal sealed partial class AuthenticationService
     {
+        internal (bool facility, bool personal) BackupKeyStatus(AppUser user)
+        {
+            using (var c = Open())
+            using (var cmd = Command(c,null,@"SELECT EXISTS(SELECT 1 FROM public.oqs_backup_config WHERE singleton),
+                EXISTS(SELECT 1 FROM public.oqs_app_users WHERE user_id=@id AND backup_secret IS NOT NULL)", "id",user.Id))
+            using (var reader = cmd.ExecuteReader())
+            {
+                reader.Read();
+                return (reader.GetBoolean(0),reader.GetBoolean(1));
+            }
+        }
         internal string AdminBackupKey(AppUser user, string password, string code, string import = null, Action<string> save = null)
         {
             bool change;
@@ -56,7 +67,31 @@ namespace OQSDrug
     }
     internal static class BackupRecovery
     {
-        internal static async Task Restore(string archive,string key,NpgsqlConnectionStringBuilder target)
+        internal const string ArchiveFilter = "バックアップ (*.backup, *.backup.oqs)|*.backup;*.backup.oqs|その他のPostgreSQLバックアップ|*.dump;*.custom";
+
+        internal static bool ConfirmRestore(System.Windows.Forms.IWin32Window owner, string archive, NpgsqlConnectionStringBuilder target)
+        {
+            string message = $"ファイル：{Path.GetFileName(archive)}\n復元先：{target.Host}:{target.Port} / {target.Database}\n\n"
+                + "ファイルに含まれるテーブルなどが既にある場合、その内容を上書きします。復元しますか？";
+            return System.Windows.Forms.MessageBox.Show(owner, message, "復元・上書きの確認",
+                System.Windows.Forms.MessageBoxButtons.OKCancel, System.Windows.Forms.MessageBoxIcon.Warning,
+                System.Windows.Forms.MessageBoxDefaultButton.Button2) == System.Windows.Forms.DialogResult.OK;
+        }
+        internal static Task RestoreConfirmed(string archive, string key, NpgsqlConnectionStringBuilder target)
+        {
+            if (string.IsNullOrEmpty(key)) throw new InvalidOperationException("復旧用の鍵が必要です。");
+            return RestoreArchive(archive,key,target,true);
+        }
+        internal static Task Restore(string archive,string key,NpgsqlConnectionStringBuilder target)
+        {
+            if (string.IsNullOrEmpty(key)) throw new InvalidOperationException("復旧用の鍵が必要です。");
+            return RestoreArchive(archive,key,target);
+        }
+        internal static Task RestoreLegacy(string archive,NpgsqlConnectionStringBuilder target)
+        {
+            return RestoreArchive(archive,null,target,true);
+        }
+        private static async Task RestoreArchive(string archive,string key,NpgsqlConnectionStringBuilder target,bool overwrite = false)
         {
             string exe = await CommonFunctions.FindPgExecutableAsync("pg_restore.exe",target.Host,target.Port,target.Username,target.Password);
             if (exe == null) throw new InvalidOperationException("pg_restore が見つかりません。");
@@ -66,17 +101,19 @@ namespace OQSDrug
                 using (var proc = new Process())
                 {
                     if (!System.Text.RegularExpressions.Regex.IsMatch(target.Database, @"\A[A-Za-z0-9_]+\z")) throw new InvalidOperationException("復元先DB名を確認してください。");
-                    proc.StartInfo = new ProcessStartInfo(exe,"--dbname=" + target.Database + " --single-transaction --exit-on-error --no-owner --no-privileges --no-password") {
+                    proc.StartInfo = new ProcessStartInfo(exe,"--dbname=" + target.Database + (overwrite ? " --clean --if-exists" : "") + " --single-transaction --exit-on-error --no-owner --no-privileges --no-password") {
                         UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, RedirectStandardError=true };
+                    CommonFunctions.ConfigurePgTls(proc.StartInfo);
                     var env = proc.StartInfo.EnvironmentVariables;
                     env["PGHOST"]=target.Host; env["PGPORT"]=target.Port.ToString(); env["PGUSER"]=target.Username;
                     env["PGPASSWORD"]=target.Password; env["PGDATABASE"]=target.Database;
                     Task<string> errors = null;
                     try
                     {
-                        BackupCipher.Decrypt(input,key,() =>
+                        Func<Stream> startRestore = () =>
                         {
-                            using (var c = new NpgsqlConnection(target.ConnectionString))
+                            if (!overwrite)
+                            using (var c = CommonFunctions.CreatePgConnection(target.ConnectionString))
                             {
                                 c.Open();
                                 using (var q = new NpgsqlCommand(@"SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -85,7 +122,12 @@ namespace OQSDrug
                             }
                             proc.Start(); errors = proc.StandardError.ReadToEndAsync();
                             return proc.StandardInput.BaseStream;
-                        });
+                        };
+                        if (key == null)
+                        {
+                            using (var output = startRestore()) input.CopyTo(output);
+                        }
+                        else BackupCipher.Decrypt(input,key,startRestore);
                         proc.WaitForExit(); errors.GetAwaiter().GetResult();
                         if (proc.ExitCode != 0) throw new InvalidOperationException("pg_restore が失敗しました。PostgreSQLのバージョン・復元権限を確認してください。");
                     }

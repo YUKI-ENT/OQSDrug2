@@ -23,7 +23,7 @@ namespace OQSDrug
             });
             if (AppAuthentication.Current.Administrator)
             {
-                menu.DropDownItems.Add("バックアップ鍵の管理・復元", null, (s,e) =>
+                menu.DropDownItems.Add("バックアップ鍵の管理", null, (s,e) =>
                 {
                     if (!AppAuthentication.TryAuthorize(this,"backup.settings",true)) return;
                     using (var f=new BackupForm(true)) f.ShowDialog(this);
@@ -48,17 +48,8 @@ namespace OQSDrug
                     catch (Exception) { MessageBox.Show(this, "監査ログを取得できませんでした。接続・権限を確認してください。"); }
                 });
             }
-            var logout = new ToolStripButton("ログアウト", null, (s, e) =>
-            {
-                if (AppAuthentication.TryAuthorize(this, "logout")) Close();
-            });
-            logout.Alignment = ToolStripItemAlignment.Right;
-            logout.Overflow = ToolStripItemOverflow.Never;
-            logout.ToolTipText = "ログアウトしてOQSDrugを終了します";
             toolStripButtonExit.Overflow = ToolStripItemOverflow.Never;
-            int next = toolStripVersion.Items.IndexOf(toolStripButtonExit) + 1;
-            toolStripVersion.Items.Insert(next, logout);
-            toolStripVersion.Items.Insert(next + 1, menu);
+            toolStripVersion.Items.Insert(toolStripVersion.Items.IndexOf(toolStripButtonSettings) + 1, menu);
             toolStripButtonSettings.Enabled = AppAuthentication.Current.Administrator;
             FormClosed += (s, e) =>
             {

@@ -507,6 +507,17 @@ namespace OQSDrug.Properties {
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string PGTlsCA {
+            get {
+                return ((string)(this["PGTlsCA"]));
+            }
+            set {
+                this["PGTlsCA"] = value;
+            }
+        }
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("192.168.0.1")]
         public string PGaddress {
             get {
