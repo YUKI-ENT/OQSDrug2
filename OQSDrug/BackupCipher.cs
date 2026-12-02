@@ -8,6 +8,9 @@ namespace OQSDrug
 {
     internal static class BackupCipher
     {
+        private const int MinimumPassphraseLength = 8;
+        private const int MaximumPassphraseLength = 256;
+
         private static readonly byte[] Magic = Encoding.ASCII.GetBytes("OQSBK001");
         internal static string NewKey()
         {
@@ -27,9 +30,15 @@ namespace OQSDrug
                 return rsa.ToXmlString(false);
             }
         }
+        internal static void ValidatePassphrase(string phrase)
+        {
+            if (phrase == null || phrase.Length < MinimumPassphraseLength || phrase.Length > MaximumPassphraseLength)
+                throw new InvalidOperationException($"復旧用パスフレーズは{MinimumPassphraseLength}～{MaximumPassphraseLength}文字で入力してください。");
+        }
+
         internal static string ProtectKey(string key, string phrase)
         {
-            AuthenticationCrypto.ValidatePassword(phrase);
+            ValidatePassphrase(phrase);
             byte[] salt = AuthenticationCrypto.Random(32);
             var material = AuthenticationCrypto.Derive(phrase, salt);
             try { return "OQSK1." + Convert.ToBase64String(salt) + "." + AuthenticationCrypto.EncryptSecret(Encoding.UTF8.GetBytes(key), material); }

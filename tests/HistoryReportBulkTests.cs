@@ -61,6 +61,8 @@ public static class HistoryReportBulkTests
                 if(i==2)
                 {
                     var panel=(TableLayoutPanel)form.Controls[0];
+                    Require(!form.AcceptButton.Enabled,"Empty credentials form allows saving");
+                    panel.Controls.OfType<Button>().First(b=>b.Text.Contains("TOTPの登録・解除")).PerformClick();
                     panel.Controls.OfType<CheckBox>().First(c=>c.Text=="TOTPを登録する").Checked=true;
                     form.PerformLayout();
                     Require(panel.Controls.OfType<TextBox>().Any(t=>t.ReadOnly && t.Text.Length==32),"TOTP enrollment key missing");

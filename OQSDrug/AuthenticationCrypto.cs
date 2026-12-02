@@ -7,6 +7,7 @@ namespace OQSDrug
 {
     internal static class AuthenticationCrypto
     {
+        internal const int MinimumPasswordLength = 4;
         internal const int Iterations = 210000;
         internal static byte[] Random(int length)
         {
@@ -30,8 +31,8 @@ namespace OQSDrug
         }
         internal static void ValidatePassword(string password)
         {
-            if (password == null || password.Length < 12 || password.Length > 256)
-                throw new InvalidOperationException("パスワードは12～256文字で入力してください。");
+            if (password == null || password.Length < MinimumPasswordLength || password.Length > 256)
+                throw new InvalidOperationException($"パスワードは{MinimumPasswordLength}～256文字で入力してください。");
         }
         internal static string EncryptSecret(byte[] secret, byte[] material)
         {

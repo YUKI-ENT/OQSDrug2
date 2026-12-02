@@ -8,7 +8,7 @@ namespace OQSDrug
 {
     internal sealed class BackupForm : AuthenticationFormBase
     {
-        private readonly TextBox password, otp, phrase, confirm, host, port, dbUser, dbPass;
+        private readonly TextBox password, otp, phrase, confirm;
         private readonly bool admin;
         private readonly string selectedArchive;
         internal BackupForm(bool admin, string selectedArchive = null) : base(selectedArchive != null ? "暗号化バックアップの復元" : admin ? "バックアップ鍵の管理・復元" : "バックアップから復旧")
@@ -25,7 +25,7 @@ namespace OQSDrug
             else phrase = Input("復旧用パスフレーズ",true);
             if (admin && selectedArchive == null)
             {
-                confirm = Input("新規作成時の確認",true);
+                confirm = Input("パスフレーズの確認",true);
                 ActionButton("復旧用ファイルを保存（初回は施設鍵を作成）", Create);
                 ActionButton("既存の復旧用ファイルを自分の管理者IDに登録", Import);
                 ActionButton("自分の管理者IDで秘密鍵を表示", async () =>
@@ -36,11 +36,7 @@ namespace OQSDrug
                     { f.Controls.Add(box); f.ShowDialog(this); box.Clear(); }
                 });
             }
-            Row("",new Label { Text="復元先に空の OQSDrug_data を用意し、そのDB接続情報を入力してください。", AutoSize=true });
-            host = Input("復元先サーバー"); host.Text=Properties.Settings.Default.PGaddress;
-            port = Input("ポート"); port.Text=Properties.Settings.Default.PGport.ToString();
-            dbUser = Input("復元先DBユーザー"); dbUser.Text=Properties.Settings.Default.PGuser;
-            dbPass = Input("復元先DBパスワード",true);
+            Row("", new Label { Text = "復元先はPostgreSQL設定で指定した OQSDrug_data です。", AutoSize = true });
             ActionButton(admin ? "管理者認証でバックアップを復元" : "復旧用ファイルでバックアップを復元",Restore);
             Row("",Status);
         }
@@ -77,7 +73,7 @@ namespace OQSDrug
         private async Task Create()
         {
             string pass=phrase.Text;
-            AuthenticationCrypto.ValidatePassword(pass);
+            BackupCipher.ValidatePassphrase(pass);
             if (pass!=confirm.Text) throw new InvalidOperationException("復旧用パスフレーズの確認が一致しません。");
             using (var dlg=new SaveFileDialog { Filter="復旧用キーファイル|*.oqskey",FileName="OQSDrug-recovery.oqskey" })
             {
@@ -103,17 +99,19 @@ namespace OQSDrug
         }
         private async Task Restore()
         {
-            int number;
-            if (!int.TryParse(port.Text,out number) || number<1 || number>65535) throw new InvalidOperationException("ポートを確認してください。");
-            var target=new NpgsqlConnectionStringBuilder { Host=host.Text.Trim(),Port=number,Username=dbUser.Text.Trim(),Password=dbPass.Text,Database=CommonFunctions.PGdatabaseName };
+            var settings = Properties.Settings.Default;
+            var target = new NpgsqlConnectionStringBuilder {
+                Host = settings.PGaddress, Port = settings.PGport, Username = settings.PGuser,
+                Password = CommonFunctions.decodePassword(settings.PGpass), Database = CommonFunctions.PGdatabaseName
+            };
             string archive=selectedArchive ?? Choose("暗号化バックアップ|*.backup.oqs");
             if (archive==null) return;
-            if (MessageBox.Show(this,target.Host+" / "+target.Database+" に復元しますか？","復元先確認",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
+            if (MessageBox.Show(this,target.Host+":"+target.Port+" / "+target.Database+" に復元しますか？","復元先確認",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
             string key=admin ? await AdminKey() : await ReadKey();
             if (key==null) return;
             if (admin) await AppAuthentication.RecordAsync("backup.restore");
             await BackupRecovery.Restore(archive,key,target);
-            MessageBox.Show(this,"復元しました。ログイン画面で復元先への接続を設定し、復元した職員IDでログインしてください。");
+            MessageBox.Show(this,"復元しました。復元した職員IDでログインしてください。");
         }
     }
 }

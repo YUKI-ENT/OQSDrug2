@@ -1,4 +1,5 @@
 using Npgsql;
+using QRCoder;
 using System;
 using System.Drawing;
 using System.Linq;
@@ -148,7 +149,7 @@ namespace OQSDrug
             var name = Input("表示名");
             var pass = Input("仮パスワード", true); var confirmation = Input("パスワード確認", true);
             var admin = new CheckBox { Text = "管理者", Checked = actor == null, Enabled = actor != null, AutoSize = true }; Row("権限", admin);
-            Row("", new Label { Text = actor == null ? "初回設置時に、信頼できる端末から登録してください。\nパスワードは12文字以上です。" : "パスワードは12文字以上です。\n利用者は初回ログイン時に変更します。", AutoSize = true });
+            Row("", new Label { Text = actor == null ? $"初回設置時に、信頼できる端末から登録してください。\nパスワードは{AuthenticationCrypto.MinimumPasswordLength}文字以上です。" : $"パスワードは{AuthenticationCrypto.MinimumPasswordLength}文字以上です。\n利用者は初回ログイン時に変更します。", AutoSize = true });
             AcceptButton = ActionButton("登録", async () =>
             {
                 if (pass.Text != confirmation.Text) throw new InvalidOperationException("確認用パスワードが一致しません。");
@@ -168,21 +169,42 @@ namespace OQSDrug
             ClientSize = new Size(620, 620);
             var current = Input("現在のパスワード", true);
             var currentCode = Input("現在のTOTPコード", true); currentCode.MaxLength = 6; currentCode.Enabled = user.TotpEnabled;
+            var passwordMenu = new Button { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
+            Row("", passwordMenu);
             var password = Input("新パスワード", true); var confirmation = Input("新パスワード確認", true);
-            Row("", new Label { Text = forceChange ? "仮パスワードを変更してください。" : "パスワードを変えない場合、新パスワードは空欄にします。\nTOTPコードは30秒ごとに更新されます。使用済みの次のコードを入力してください。", AutoSize = true });
+            var totpMenu = new Button { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
+            Row("", totpMenu);
             var enroll = new CheckBox { Text = "TOTPを登録する", Enabled = !user.TotpEnabled, AutoSize = true }; Row("TOTP", enroll);
             var disable = new CheckBox { Text = "TOTPを解除する", Enabled = user.TotpEnabled && !forceChange, AutoSize = true }; Row("", disable);
+            var qr = new PictureBox { Visible = false, SizeMode = PictureBoxSizeMode.CenterImage };
+            Row("", qr);
             var key = new TextBox { ReadOnly = true, Multiline = true, Height = 48, Visible = false }; Row("登録キー", key);
-            Row("", new Label { Text = "スマートフォンの認証アプリで手動登録してください。\n名前：OQSDrug / ユーザーID、時刻ベース、6桁、30秒、SHA-1", AutoSize = true });
+            var instructions = new Label { Text = "認証アプリでQRコードを読み取るか、登録キーを手動入力してください。", AutoSize = true };
+            Row("", instructions);
             var enrollmentCode = Input("登録確認コード", true); enrollmentCode.Enabled = false; enrollmentCode.MaxLength = 6;
             enroll.CheckedChanged += (s, e) =>
             {
                 if (secret != null) Array.Clear(secret, 0, secret.Length);
                 secret = enroll.Checked ? AuthenticationCrypto.Random(20) : null;
                 key.Text = secret == null ? "" : AuthenticationCrypto.Base32(secret);
-                key.Visible = enroll.Checked; enrollmentCode.Enabled = enroll.Checked; enrollmentCode.Clear();
+                var previous = qr.Image;
+                qr.Image = null;
+                previous?.Dispose();
+                if (enroll.Checked)
+                {
+                    string uri = "otpauth://totp/OQSDrug:" + Uri.EscapeDataString(user.Id)
+                        + "?secret=" + key.Text + "&issuer=OQSDrug&algorithm=SHA1&digits=6&period=30";
+                    using (var generator = new QRCodeGenerator())
+                    using (var data = generator.CreateQrCode(uri, QRCodeGenerator.ECCLevel.M))
+                    using (var code = new QRCode(data))
+                        qr.Image = code.GetGraphic(4);
+                    qr.Height = qr.Image.Height;
+                }
+                ShowRow(qr, enroll.Checked);
+                ShowRow(key, enroll.Checked); ShowRow(instructions, enroll.Checked); ShowRow(enrollmentCode, enroll.Checked);
+                enrollmentCode.Enabled = enroll.Checked; enrollmentCode.Clear();
             };
-            AcceptButton = ActionButton("保存", async () =>
+            var save = ActionButton("保存", async () =>
             {
                 if (password.Text != confirmation.Text) throw new InvalidOperationException("新パスワードの確認が一致しません。");
                 if (forceChange && (password.Text.Length == 0 || password.Text == current.Text)) throw new InvalidOperationException("仮パスワードとは異なる新パスワードを入力してください。");
@@ -191,10 +213,53 @@ namespace OQSDrug
                 await Task.Run(() => service.ChangeCredentials(user, oldPass, oldCode, newPass, secret, newCode, clear));
                 DialogResult = DialogResult.OK; Close();
             });
+            AcceptButton = save;
+            var close = new Button { Text = "閉じる", DialogResult = DialogResult.Cancel, AutoSize = true };
+            Row("", close);
+            CancelButton = close;
+
+            bool changing = forceChange, configuringTotp = false;
+            void ShowRow(Control control, bool visible)
+            {
+                control.Visible = visible;
+                Panel.Controls.Cast<Control>().First(c => Panel.GetRow(c) == Panel.GetRow(control) && Panel.GetColumn(c) == 0).Visible = visible;
+            }
+            bool ValidCode(TextBox field) => field.Text.Length == 6 && field.Text.All(c => c >= '0' && c <= '9');
+            void UpdateSave()
+            {
+                bool ready = changing && password.Text.Length >= AuthenticationCrypto.MinimumPasswordLength
+                    && password.Text == confirmation.Text && password.Text != current.Text;
+                bool totpReady = configuringTotp && (disable.Checked || (enroll.Checked && ValidCode(enrollmentCode)));
+                save.Enabled = current.TextLength > 0 && (!user.TotpEnabled || ValidCode(currentCode)) && (ready || totpReady);
+            }
+            void UpdateSections()
+            {
+                passwordMenu.Text = (changing ? "▼ " : "▶ ") + "パスワードの変更";
+                totpMenu.Text = (configuringTotp ? "▼ " : "▶ ") + "TOTPの登録・解除";
+                ShowRow(password, changing); ShowRow(confirmation, changing);
+                ShowRow(enroll, configuringTotp && !user.TotpEnabled);
+                ShowRow(disable, configuringTotp && user.TotpEnabled);
+                if (!changing) { password.Clear(); confirmation.Clear(); }
+                if (!configuringTotp) { enroll.Checked = false; disable.Checked = false; }
+                ShowRow(qr, enroll.Checked); ShowRow(key, enroll.Checked);
+                ShowRow(instructions, enroll.Checked); ShowRow(enrollmentCode, enroll.Checked);
+                ShowRow(currentCode, user.TotpEnabled);
+                UpdateSave();
+            }
+            passwordMenu.Enabled = !forceChange;
+            totpMenu.Visible = !forceChange;
+            passwordMenu.Click += (s, e) => { changing = !changing; configuringTotp = false; UpdateSections(); };
+            totpMenu.Click += (s, e) => { configuringTotp = !configuringTotp; changing = false; UpdateSections(); };
+            foreach (var input in new[] { current, currentCode, password, confirmation, enrollmentCode })
+                input.TextChanged += (s, e) => UpdateSave();
+            enroll.CheckedChanged += (s, e) => UpdateSave();
+            disable.CheckedChanged += (s, e) => UpdateSave();
+            UpdateSections();
             Row("", Status);
             FormClosed += (s, e) =>
             {
                 if (secret != null) Array.Clear(secret, 0, secret.Length);
+                qr.Image?.Dispose();
                 key.Clear(); current.Clear(); currentCode.Clear(); password.Clear(); confirmation.Clear(); enrollmentCode.Clear();
             };
         }

@@ -3612,10 +3612,25 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             }
         }
 
+        internal static async Task<string> ReadBackupPublicKeyAsync(string connection, CancellationToken cancel = default(CancellationToken))
+        {
+            using (var db = new NpgsqlConnection(connection))
+            using (var cmd = new NpgsqlCommand("SELECT public_key FROM public.oqs_backup_config WHERE singleton", db))
+            {
+                await db.OpenAsync(cancel).ConfigureAwait(false);
+                return await cmd.ExecuteScalarAsync(cancel).ConfigureAwait(false) as string;
+            }
+        }
+
         /// <summary>pg_dump 実行（.NET 4.8 対応、UI非依存）</summary>
         public static async Task<bool> RunPgDumpAsync(
             string outFile, string host, int port, string user, string database, string password, CancellationToken cancel, bool includeMasters = true)
         {
+            string connection = new NpgsqlConnectionStringBuilder { Host = host, Port = port, Username = user, Password = password, Database = database }.ConnectionString;
+            string publicKey = await ReadBackupPublicKeyAsync(connection, cancel).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(publicKey))
+                throw new InvalidOperationException("「鍵の管理」でパスフレーズ付きの復旧用キーファイルを作成してください。");
+
             // サーバーのメジャーバージョンに合わせた実行ファイルを探す
             string pgDumpPath = await FindPgExecutableAsync("pg_dump.exe", host, port, user, password).ConfigureAwait(false);
             if (string.IsNullOrEmpty(pgDumpPath) || !File.Exists(pgDumpPath))
@@ -3649,14 +3664,6 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             if (!string.IsNullOrEmpty(password))
                 psi.EnvironmentVariables["PGPASSWORD"] = password;
 
-            string publicKey;
-            using (var db = new NpgsqlConnection(new NpgsqlConnectionStringBuilder { Host=host, Port=port, Username=user, Password=password, Database=database }.ConnectionString))
-            {
-                await db.OpenAsync(cancel);
-                using (var cmd = new NpgsqlCommand("SELECT public_key FROM public.oqs_backup_config WHERE singleton", db))
-                    publicKey = await cmd.ExecuteScalarAsync(cancel) as string;
-            }
-            if (publicKey == null) throw new InvalidOperationException("管理者メニューでバックアップ鍵を設定してください。");
             string pending = outFile + "." + Guid.NewGuid().ToString("N") + ".partial";
             try
             {

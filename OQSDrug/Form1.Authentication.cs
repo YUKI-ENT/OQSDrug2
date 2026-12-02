@@ -9,7 +9,13 @@ namespace OQSDrug
     {
         private void InitializeAuthenticationMenu()
         {
-            var menu = new ToolStripDropDownButton("ユーザー: " + AppAuthentication.Current.DisplayName);
+            var user = AppAuthentication.Current;
+            var menu = new ToolStripDropDownButton((user.Administrator ? "管理者: " : "ユーザー: ") + user.DisplayName)
+            {
+                Alignment = ToolStripItemAlignment.Right,
+                Overflow = ToolStripItemOverflow.Never,
+                ToolTipText = user.DisplayName + " (" + user.Id + ") の設定"
+            };
             menu.DropDownItems.Add("パスワード・TOTP設定", null, (s, e) =>
             {
                 if (!AppAuthentication.TryAuthorize(this, "credentials.open")) return;
@@ -42,11 +48,17 @@ namespace OQSDrug
                     catch (Exception) { MessageBox.Show(this, "監査ログを取得できませんでした。接続・権限を確認してください。"); }
                 });
             }
-            menu.DropDownItems.Add("ログアウトして終了", null, (s, e) =>
+            var logout = new ToolStripButton("ログアウト", null, (s, e) =>
             {
                 if (AppAuthentication.TryAuthorize(this, "logout")) Close();
             });
-            toolStripVersion.Items.Add(menu);
+            logout.Alignment = ToolStripItemAlignment.Right;
+            logout.Overflow = ToolStripItemOverflow.Never;
+            logout.ToolTipText = "ログアウトしてOQSDrugを終了します";
+            toolStripButtonExit.Overflow = ToolStripItemOverflow.Never;
+            int next = toolStripVersion.Items.IndexOf(toolStripButtonExit) + 1;
+            toolStripVersion.Items.Insert(next, logout);
+            toolStripVersion.Items.Insert(next + 1, menu);
             toolStripButtonSettings.Enabled = AppAuthentication.Current.Administrator;
             FormClosed += (s, e) =>
             {

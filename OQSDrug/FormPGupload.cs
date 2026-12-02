@@ -41,13 +41,48 @@ namespace OQSDrug
         {
             AppAuthentication.Service.Audit(AppAuthentication.Current, "database.maintenance.open", admin: true);
             InitializeComponent();
+            SetBackupAvailability(false);
             this.Load += async (s, e) => await CheckPostgreSQLConnectionAsync();
+        }
+
+        private bool updatingBackupControls;
+        private bool dumpInProgress;
+
+        private void SetBackupAvailability(bool ready)
+        {
+            updatingBackupControls = true;
+            buttonDump.Enabled = ready && !dumpInProgress;
+            checkBoxScheduleDump.Enabled = ready;
+            checkBoxScheduleDump.Checked = ready && Properties.Settings.Default.AutoPGDump;
+            updatingBackupControls = false;
+        }
+
+        private async Task RefreshBackupAvailabilityAsync()
+        {
+            SetBackupAvailability(false);
+            if (!dbExists) return;
+            try
+            {
+                var settings = Properties.Settings.Default;
+                var connection = new NpgsqlConnectionStringBuilder { Host = settings.PGaddress, Port = settings.PGport,
+                    Username = settings.PGuser, Password = decodePassword(settings.PGpass), Database = PGdatabaseName };
+                string key = await ReadBackupPublicKeyAsync(connection.ConnectionString);
+                if (IsDisposed) return;
+                bool ready = !string.IsNullOrWhiteSpace(key);
+                SetBackupAvailability(ready);
+                if (!ready) AddLog("[Backup] 「鍵の管理」でパスフレーズ付きの復旧用キーファイルを作成すると、バックアップが使えます。");
+            }
+            catch (Exception)
+            {
+                if (!IsDisposed) AddLog("[Backup] バックアップ鍵を確認できません。接続とDB権限を確認してください。");
+            }
         }
 
         private async Task CheckPostgreSQLConnectionAsync()
         {
             try
             {
+                SetBackupAvailability(false);
                 string result = await CommonFunctions.CheckPGStatusAsync(CommonFunctions.PGdatabaseName);
 
                 if (result == "OK")
@@ -64,9 +99,8 @@ namespace OQSDrug
                     buttonMigrate.Enabled = true;
                     buttonCreate.Enabled = true;
                     buttonImportSGML.Enabled = true;    
-                    buttonDump.Enabled = true;
-
                     dbExists = true;
+                    await RefreshBackupAvailabilityAsync();
 
                     // サーバーバージョンと使用する pg_dump/pg_restore をログ出力
                     try
@@ -452,7 +486,7 @@ namespace OQSDrug
             textBoxPGDumpFolder.Text = Properties.Settings.Default.PGDumpFolder;
 
             checkBoxIncludeMasters.Checked = Properties.Settings.Default.PGDumpIncludeMasters;
-            checkBoxScheduleDump.Checked = Properties.Settings.Default.AutoPGDump;
+
         }
 
         private void buttonSelectMDB_Click(object sender, EventArgs e)
@@ -767,6 +801,7 @@ namespace OQSDrug
             }
 
             buttonDump.Enabled = false;
+            dumpInProgress = true;
             var oldText = buttonDump.Text;
             buttonDump.Text = "バックアップ中…";
             Cursor = Cursors.WaitCursor;
@@ -803,7 +838,8 @@ namespace OQSDrug
             }
             finally
             {
-                buttonDump.Enabled = true;
+                dumpInProgress = false;
+                if (!IsDisposed) await RefreshBackupAvailabilityAsync();
                 buttonDump.Text = oldText;
                 Cursor = Cursors.Default;
             }
@@ -832,10 +868,11 @@ namespace OQSDrug
             }
         }
 
-        private void buttonBackupKeys_Click(object sender, EventArgs e)
+        private async void buttonBackupKeys_Click(object sender, EventArgs e)
         {
             if (!AppAuthentication.TryAuthorize(this, "backup.settings", true)) return;
             using (var form = new BackupForm(true)) form.ShowDialog(this);
+            await RefreshBackupAvailabilityAsync();
         }
 
         private void checkBoxIncludeMasters_CheckedChanged(object sender, EventArgs e)
@@ -847,6 +884,7 @@ namespace OQSDrug
 
         private void checkBoxScheduleDump_CheckedChanged(object sender, EventArgs e)
         {
+            if (updatingBackupControls || !checkBoxScheduleDump.Enabled) return;
             Properties.Settings.Default.AutoPGDump = checkBoxScheduleDump.Checked;
             Properties.Settings.Default.Save();
         }

@@ -102,6 +102,9 @@
     <Reference Include="Npgsql, Version=8.0.7.0, Culture=neutral, PublicKeyToken=5d8b90d52f46fda7, processorArchitecture=MSIL">
       <HintPath>..\packages\Npgsql.8.0.7\lib\netstandard2.0\Npgsql.dll</HintPath>
     </Reference>
+    <Reference Include="QRCoder">
+      <HintPath>..\packages\QRCoder.1.6.0\lib\net40\QRCoder.dll</HintPath>
+    </Reference>
     <Reference Include="System">
       <HintPath>C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\System.dll</HintPath>
     </Reference>
@@ -168,10 +171,16 @@
     <Compile Include="AuthenticationCrypto.cs" />
     <Compile Include="BackupCipher.cs" />
     <Compile Include="BackupRecovery.cs" />
-    <Compile Include="BackupForms.cs" />
+    <Compile Include="BackupForms.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="AuthenticationService.cs" />
-    <Compile Include="AuthenticationForms.cs" />
-    <Compile Include="Form1.Authentication.cs" />
+    <Compile Include="AuthenticationForms.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Form1.Authentication.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="DrugSummaryName.cs" />
     <Compile Include="AutoLlmQueue.cs" />
     <Compile Include="LlmRetryPolicy.cs" />
@@ -593,6 +602,8 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Resources\Image1.png" />
+    <None Include="Resources\Lock.png" />
+    <None Include="Resources\Key.png" />
     <None Include="Resources\People.png" />
     <None Include="Resources\Up-down.png" />
     <None Include="Resources\Person.png" />
