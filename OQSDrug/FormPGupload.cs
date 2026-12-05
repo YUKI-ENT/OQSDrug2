@@ -744,14 +744,61 @@ namespace OQSDrug
                 }
                 var target = ConnectionFor(PGdatabaseName);
                 if (!BackupRecovery.ConfirmRestore(this, dlg.FileName, target)) return;
-                Enabled = false;
+                await RestoreLegacyWithProgressAsync(dlg.FileName, target, admin);
+            }
+        }
+
+        private async Task RestoreLegacyWithProgressAsync(string path, NpgsqlConnectionStringBuilder target, bool admin)
+        {
+            long sent = 0, total = -1;
+            var elapsed = Stopwatch.StartNew();
+            var originalSize = ClientSize;
+            var originalBounds = textBoxStatus.Bounds;
+            if (!admin)
+            {
+                textBoxStatus.SetBounds(connectionGroup.Left, connectionGroup.Bottom + 8, connectionGroup.Width, 180);
+                ClientSize = new Size(ClientSize.Width, textBoxStatus.Bottom + 12);
+                textBoxStatus.Visible = true;
+            }
+            var controls = Controls.Cast<Control>().Where(c => c != textBoxStatus && c.Enabled).ToArray();
+            foreach (var control in controls) control.Enabled = false;
+            FormClosingEventHandler preventClose = (s,e) => { if (e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+            FormClosing += preventClose;
+            using (var timer = new System.Windows.Forms.Timer { Interval = 3000 })
+            {
+                timer.Tick += (s,e) =>
+                {
+                    long size = Interlocked.Read(ref total), bytes = Interlocked.Read(ref sent);
+                    string phase = size < 0 ? "復元ツールを準備中" : bytes < size
+                        ? $"ファイル転送中 {bytes / 1048576.0:F1} / {size / 1048576.0:F1} MiB（{100.0 * bytes / size:F0}%）"
+                        : "転送終了・PostgreSQLの復元処理完了を待機中";
+                    AddLog($"[復元 {elapsed.Elapsed:hh\\:mm\\:ss}] {phase}");
+                };
                 try
                 {
-                    await BackupRecovery.RestoreLegacy(dlg.FileName, target);
-                    MessageBox.Show(this, "復元しました。");
+                    AddLog("[復元開始] " + Path.GetFileName(path));
+                    timer.Start();
+                    await Task.Run(() => BackupRecovery.RestoreLegacy(path, target, (position,length) =>
+                    {
+                        Interlocked.Exchange(ref total,length);
+                        Interlocked.Exchange(ref sent,position);
+                    }));
+                    timer.Stop();
+                    AddLog("[復元完了] " + Path.GetFileName(path));
+                    MessageBox.Show(this,"復元しました。");
                 }
-                catch (Exception ex) { MessageBox.Show(this, ex.Message); }
-                finally { if (!IsDisposed) Enabled = true; }
+                catch (Exception ex)
+                {
+                    timer.Stop();
+                    AddLog("[復元失敗] " + ex.Message);
+                    MessageBox.Show(this,ex.Message);
+                }
+                finally
+                {
+                    FormClosing -= preventClose;
+                    foreach (var control in controls) control.Enabled = true;
+                    if (!admin) { textBoxStatus.Visible = false; textBoxStatus.Bounds = originalBounds; ClientSize = originalSize; }
+                }
             }
         }
 

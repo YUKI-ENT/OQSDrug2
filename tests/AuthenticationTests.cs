@@ -91,6 +91,16 @@ internal static class AuthenticationTests
                 byte[] header=new byte[5];
                 Require(stream.Read(header,0,5)==5 && Encoding.ASCII.GetString(header)=="PGDMP","Expected PostgreSQL custom archive");
             }
+            Sql("CREATE DATABASE oqs_progress_test");
+            var progressTarget = new NpgsqlConnectionStringBuilder(connection) { Database = "oqs_progress_test" };
+            long transferred = -1;
+            Action<long,long> progress = (position,length) => {
+                Require(position >= transferred && position <= length,"Invalid restore progress");
+                transferred = position;
+            };
+            ((Task)recovery.GetMethod("RestoreLegacy",flags).Invoke(null,new object[]{probe,progressTarget,progress})).GetAwaiter().GetResult();
+            Require(transferred == new System.IO.FileInfo(probe).Length,"Incomplete restore progress");
+            Console.WriteLine("PASS: legacy restore reports monotonic bytes through EOF");
             System.IO.File.Delete(probe);
             Sql("UPDATE oqs_auth_policy SET required=true");
             Reject(dumpProbe,"Authenticated facility created a plaintext dump");
