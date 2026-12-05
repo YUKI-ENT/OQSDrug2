@@ -9,11 +9,15 @@ namespace OQSDrug
     internal sealed class BackupForm : AuthenticationFormBase
     {
         private readonly TextBox password, otp, phrase, confirm;
+        private readonly AuthenticationService keyService;
+        private readonly AppUser keyUser;
         private readonly bool admin;
         private readonly string selectedArchive;
         internal enum KeyOperation { Menu, Export, Import, View }
-        internal BackupForm(bool admin, string selectedArchive = null, KeyOperation operation = KeyOperation.Menu) : base(selectedArchive != null ? "暗号化バックアップの復元" : admin ? "バックアップ鍵の管理" : "バックアップから復旧")
+        internal BackupForm(bool admin, string selectedArchive = null, KeyOperation operation = KeyOperation.Menu, AuthenticationService keyService = null, AppUser keyUser = null) : base(selectedArchive != null ? "暗号化バックアップの復元" : admin ? "バックアップ鍵の管理" : "バックアップから復旧")
         {
+            this.keyService = keyService ?? AppAuthentication.Service;
+            this.keyUser = keyUser ?? AppAuthentication.Current;
             this.admin = admin;
             this.selectedArchive = selectedArchive;
             ClientSize = new System.Drawing.Size(660, 370);
@@ -32,6 +36,16 @@ namespace OQSDrug
                 view = ActionButton("秘密鍵を表示", () => OpenOperation(KeyOperation.View));
                 foreach (var button in new[] { export,import,view })
                 {
+                    button.Paint += (sender,args) =>
+                    {
+                        if (button.Enabled) return;
+                        var bounds = System.Drawing.Rectangle.Inflate(button.ClientRectangle, -2, -2);
+                        using (var brush = new System.Drawing.SolidBrush(button.BackColor))
+                            args.Graphics.FillRectangle(brush, bounds);
+                        TextRenderer.DrawText(args.Graphics, button.Text, button.Font, bounds,
+                            System.Drawing.Color.Gainsboro, TextFormatFlags.HorizontalCenter |
+                            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    };
                     button.Image = Properties.Resources.Key;
                     button.TextImageRelation = TextImageRelation.ImageBeforeText;
                 }
@@ -40,7 +54,7 @@ namespace OQSDrug
                     export.Enabled = view.Enabled = false;
                     try
                     {
-                        var state = await Task.Run(() => AppAuthentication.Service.BackupKeyStatus(AppAuthentication.Current));
+                        var state = await Task.Run(() => this.keyService.BackupKeyStatus(this.keyUser));
                         if (IsDisposed) return;
                         facility.Text = state.facility ? "登録済み" : "未登録（鍵ペアを新規作成してください）";
                         facility.Image = state.facility ? Properties.Resources.Lock : null;
@@ -56,7 +70,7 @@ namespace OQSDrug
                 }
                 async Task OpenOperation(KeyOperation selected)
                 {
-                    using (var form = new BackupForm(true,null,selected)) form.ShowDialog(this);
+                    using (var form = new BackupForm(true,null,selected,this.keyService,this.keyUser)) form.ShowDialog(this);
                     await RefreshKeys();
                 }
                 Shown += async (s,e) => await RefreshKeys();
@@ -66,7 +80,7 @@ namespace OQSDrug
             if (admin)
             {
                 password = Input("管理者パスワード",true);
-                if (AppAuthentication.Current.TotpEnabled) otp = Input("現在のTOTPコード",true);
+                if (this.keyUser.TotpEnabled) otp = Input("現在のTOTPコード",true);
             }
             if (selectedArchive != null) Row("バックアップ", new Label { Text = Path.GetFileName(selectedArchive), AutoSize = true });
             if (operation == KeyOperation.Export || operation == KeyOperation.Import || !admin) phrase = Input("復旧用パスフレーズ",true);
@@ -93,7 +107,7 @@ namespace OQSDrug
         {
             string pass=password.Text,code=otp?.Text ?? "";
             password.Clear(); otp?.Clear();
-            return Task.Run(() => AppAuthentication.Service.AdminBackupKey(AppAuthentication.Current,pass,code,import,save));
+            return Task.Run(() => keyService.AdminBackupKey(keyUser,pass,code,import,save));
         }
         private string Choose(string filter)
         {

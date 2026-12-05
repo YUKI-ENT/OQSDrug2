@@ -10,6 +10,9 @@ namespace OQSDrug
 {
     public static class CommonFunctions
     {
+        public const string PGdatabaseName = "oqs_auth_tests";
+        public static string decodePassword(string value) => value;
+        public static NpgsqlConnection CreatePgConnection(string value, string caFile) => new NpgsqlConnection(value);
         public static Task AddLogAsync(string message, bool fileOnly = false) => Task.CompletedTask;
     }
 }
@@ -76,6 +79,29 @@ internal static class AuthenticationTests
         var manage=serviceType.GetMethod("AdminBackupKey",instance);
         string exported=null;
         Action<string> save=value=>exported=value;
+        string probe=System.IO.Path.Combine(System.IO.Path.GetTempPath(),Guid.NewGuid().ToString("N")+".backup");
+        Action dumpProbe=() => Require(((Task<bool>)common.GetMethod("RunPgDumpAsync").Invoke(null,new object[]{
+            probe+".oqs",source.Host,source.Port,source.Username,source.Database,"",System.Threading.CancellationToken.None,true})).GetAwaiter().GetResult(),"Plain dump failed");
+        try
+        {
+            Sql("UPDATE oqs_auth_policy SET required=false");
+            dumpProbe();
+            using (var stream=System.IO.File.OpenRead(probe))
+            {
+                byte[] header=new byte[5];
+                Require(stream.Read(header,0,5)==5 && Encoding.ASCII.GetString(header)=="PGDMP","Expected PostgreSQL custom archive");
+            }
+            System.IO.File.Delete(probe);
+            Sql("UPDATE oqs_auth_policy SET required=true");
+            Reject(dumpProbe,"Authenticated facility created a plaintext dump");
+            Sql("UPDATE oqs_auth_policy SET required=false");
+            Sql("ALTER TABLE oqs_backup_config RENAME TO unavailable_keys");
+            try { dumpProbe(); throw new Exception("Unknown key state allowed a dump"); }
+            catch (PostgresException ex) when (ex.SqlState=="42P01") { }
+            finally { Sql("ALTER TABLE unavailable_keys RENAME TO oqs_backup_config"); }
+            Require(!System.IO.File.Exists(probe),"Failed check published a plaintext file");
+        }
+        finally { if(System.IO.File.Exists(probe)) System.IO.File.Delete(probe); }
         string key=(string)manage.Invoke(service,new object[]{user,"Admin password 123!","",null,save});
         Require(key==exported && key==(string)manage.Invoke(service,new object[]{user,"Admin password 123!","",null,null}),"Admin key recovery failed");
         Sql("CREATE TABLE public.drug_code_map(id integer); INSERT INTO public.drug_code_map VALUES (123); CREATE TABLE public.sgml_test(id integer); INSERT INTO public.sgml_test VALUES (456)");
@@ -142,6 +168,7 @@ internal static class AuthenticationTests
         Require(Convert.ToInt64(Sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")) == 0, "Refusing a non-empty database");
         var a = new AuthenticationService(connection); var b = new AuthenticationService(connection);
         a.Initialize(); b.Initialize();
+        Require(!a.RequiresLogin(), "New facility should start in normal mode");
         Require(a.NeedsSetup(), "Expected bootstrap");
         // Simultaneous first-run clients must create exactly one initial administrator.
         int created = 0;
@@ -154,6 +181,16 @@ internal static class AuthenticationTests
         bool change;
         var admin = a.Login("admin", "Admin password 123!", "", out change);
         Require(admin.Administrator && !change && !a.NeedsSetup(), "Admin login failed");
+        Sql("DROP TABLE oqs_auth_policy");
+        a.Initialize();
+        Require(b.RequiresLogin(),"Existing authenticated facility lost login protection");
+        a.SetLoginRequired(admin,false);
+        Require(!b.RequiresLogin(),"Other client did not see disabled policy");
+        Reject(()=>b.Audit(admin,"test.stale"),"Changed policy kept old session");
+        admin = a.Login("admin","Admin password 123!","",out change);
+        a.SetLoginRequired(admin,true);
+        Require(b.RequiresLogin(),"Other client did not see enabled policy");
+        admin = a.Login("admin","Admin password 123!","",out change);
         a.CreateUser(admin, "alice", "利用者", "Temporary pass 123!", false);
         var alice = b.Login("alice", "Temporary pass 123!", "", out change);
         Require(change, "Temporary password was not flagged");
@@ -161,6 +198,7 @@ internal static class AuthenticationTests
         b.ChangeCredentials(alice, "Temporary pass 123!", "", "Alice password 123!", null, "", false);
         alice = a.Login("alice", "Alice password 123!", "", out change);
         Require(!change, "Password change did not clear requirement");
+        Reject(() => a.SetLoginRequired(alice,false), "Ordinary user disabled facility login");
         Reject(() => a.Users(alice), "Ordinary user listed users");
         a.Audit(alice, "view.drug_history", "12345");
         Require(Convert.ToInt64(Sql("SELECT count(*) FROM oqs_app_audit WHERE user_id='alice' AND action='view.drug_history' AND target='12345'")) == 1, "Audit event missing");

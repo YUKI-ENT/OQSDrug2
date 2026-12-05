@@ -22,7 +22,7 @@ namespace OQSDrug
 
         public FormLLMsetteing()
         {
-            AppAuthentication.Service.Audit(AppAuthentication.Current, "llm.templates.enter", admin: true);
+            AppAuthentication.CheckAccess("llm.templates.enter", admin: true);
             InitializeComponent();
             var upImage = (Bitmap)Properties.Resources.Down.Clone();
             upImage.RotateFlip(RotateFlipType.RotateNoneFlipY);
