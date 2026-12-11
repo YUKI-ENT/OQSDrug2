@@ -1908,7 +1908,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                 serverUrl += "/chat/completions";
             }
 
-            onStatus?.Invoke($"[CallLlmAsync] URL={serverUrl}");
+            onStatus?.Invoke("[CallLlmAsync] POST開始");
 
             var payload = new Dictionary<string, object>
             {
@@ -1941,15 +1941,9 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                         $"contentType={resp.Content.Headers.ContentType}, {DescribeLlmResponse(body)}";
                     onStatus?.Invoke("[CallLlmAsync] response " + responseInfo);
 
-                    // 非200系は詳細を投げる（本文は長いので先頭だけ）
                     if (!resp.IsSuccessStatusCode)
                     {
-                        var head = body == null ? "" : (body.Length > 500 ? body.Substring(0, 500) + "..." : body);
-                        var msg =
-                            $"LLM HTTP {(int)resp.StatusCode} {resp.StatusCode} (POST {serverUrl})\n" +
-                            $"Request-Model: {modelName}\n" +
-                            $"Request-Len: {json.Length}\n" +
-                            $"Response-Head: {head}";
+                        var msg = $"LLM HTTP {(int)resp.StatusCode} {resp.StatusCode}, Request-Len: {json.Length}";
                         onStatus?.Invoke("[CallLlmAsync] ERROR " + msg.Replace("\n", " | "));
                         var retry = resp.Headers.RetryAfter;
                         TimeSpan? retryAfter = retry?.Delta;
@@ -1968,7 +1962,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                     }
                     catch (Exception jx)
                     {
-                        var msg = $"LLM応答エラー: {jx.Message} [{responseInfo}]";
+                        var msg = $"LLM応答エラー: {jx.GetType().Name} [{responseInfo}]";
                         onStatus?.Invoke("[CallLlmAsync] ERROR " + msg);
                         throw new InvalidOperationException(msg, jx);
                     }
@@ -2705,9 +2699,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                         string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                         if (!response.IsSuccessStatusCode)
                         {
-                            string head = body.Length > 500 ? body.Substring(0, 500) + "..." : body;
-                            throw new HttpRequestException(
-                                $"LLM HTTP {(int)response.StatusCode} {response.StatusCode} (GET {url})\nResponse-Head: {head}");
+                            throw new HttpRequestException($"LLM HTTP {(int)response.StatusCode} {response.StatusCode}");
                         }
 
                         var serializer = new JavaScriptSerializer();

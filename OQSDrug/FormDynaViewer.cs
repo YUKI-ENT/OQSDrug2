@@ -231,7 +231,7 @@ namespace OQSDrug
                             catch (Exception ex)
                             {
                                 // Try fallback without ORDER BY if ORDER BY caused an error
-                                AddLogSafe("dyna_sikaku ORDER BY failed: " + ex.Message + " → fallback to simple SELECT");
+                                AddLogSafe("dyna_sikaku ORDER BY failed: " + ex.GetType().Name + " → fallback to simple SELECT");
                                 try
                                 {
                                     cmd.Parameters.Clear();
@@ -245,7 +245,7 @@ namespace OQSDrug
                                 }
                                 catch (Exception ex2)
                                 {
-                                    AddLogSafe("dyna_sikaku fallback failed: " + ex2.Message);
+                                    AddLogSafe("dyna_sikaku fallback failed: " + ex2.GetType().Name);
                                     dt = new DataTable();
                                 }
                             }
@@ -281,7 +281,7 @@ namespace OQSDrug
                     }
                     catch (Exception ex)
                     {
-                        AddLogSafe("ダイナ読み込みに失敗: " + ex.Message);
+                        AddLogSafe("ダイナ読み込みに失敗: " + ex.GetType().Name);
                         dt = new DataTable();
                     }
                 }
@@ -426,11 +426,6 @@ namespace OQSDrug
                     {
                         var nonEmpty = listTable.AsEnumerable().Where(r => r["照会区分表示"] != DBNull.Value && !string.IsNullOrWhiteSpace(r["照会区分表示"].ToString())).ToList();
                         AddLogSafe($"[DynaViewer] 照会区分表示 non-empty rows={nonEmpty.Count} / total={listTable.Rows.Count}");
-                        if (nonEmpty.Count > 0)
-                        {
-                            var sample = nonEmpty.Take(5).Select(r => r["照会区分表示"].ToString()).Distinct();
-                            AddLogSafe("[DynaViewer] 照会区分表示 samples: " + string.Join(" | ", sample));
-                        }
                     }
                 }
                 catch { }
@@ -552,7 +547,7 @@ namespace OQSDrug
             }
             catch (Exception ex)
             {
-                AddLogSafe("LoadDataAsyncでエラー: " + ex.Message);
+                AddLogSafe("LoadDataAsyncでエラー: " + ex.GetType().Name);
             }
         }
 
@@ -791,7 +786,7 @@ namespace OQSDrug
             }
             catch (Exception ex)
             {
-                AddLogSafe("DgvList_SelectionChangedでエラー: " + ex.Message);
+                AddLogSafe("DgvList_SelectionChangedでエラー: " + ex.GetType().Name);
             }
         }
 
