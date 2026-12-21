@@ -17,6 +17,7 @@ namespace OQSDrug.Analytics
         internal long Milliseconds;
         internal string QueryId;
         internal string[] Institutions;
+        internal string FunctionWarning;
     }
 
     internal sealed class AnalyticsException : Exception
@@ -84,8 +85,19 @@ namespace OQSDrug.Analytics
                                 SET LOCAL ROLE oqs_analytics";
                             await cmd.ExecuteNonQueryAsync(timeout.Token);
                             cmd.CommandText = Verification();
-                            var error = await cmd.ExecuteScalarAsync(timeout.Token) as string;
-                            if (error != "") throw new AnalyticsException(error ?? "権限を確認できません。");
+                            using (var verification = await cmd.ExecuteReaderAsync(timeout.Token))
+                            {
+                                if (!await verification.ReadAsync(timeout.Token) || verification.IsDBNull(0) || verification.IsDBNull(1))
+                                    throw new AnalyticsException("権限を確認できません。");
+                                string error = verification.GetString(0);
+                                if (error.Length != 0) throw new AnalyticsException(error);
+                                string warning = verification.GetString(1);
+                                if (warning.Length != 0)
+                                {
+                                    if (requiresAdmin) throw new AnalyticsException("SQL直接入力を中止しました。" + warning);
+                                    result.FunctionWarning = warning;
+                                }
+                            }
                             if (preset != null)
                             {
                                 sql = preset.Build(cmd);
@@ -133,7 +145,7 @@ namespace OQSDrug.Analytics
                 {
                     result.Milliseconds = watch.ElapsedMilliseconds;
                     service.Audit(user, action + "." + state,
-                        $"{id} ms={result.Milliseconds} rows={result.Institutions?.Length ?? result.Table.Rows.Count}", requiresAdmin);
+                        $"{id} ms={result.Milliseconds} rows={result.Institutions?.Length ?? result.Table.Rows.Count} functionWarning={result.FunctionWarning != null}", requiresAdmin);
                 }
             }, token);
         }

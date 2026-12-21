@@ -56,6 +56,11 @@ namespace OQSDrug.Analytics
         // SQLの構造は固定。条件・分類ファイルの値はすべて型付きパラメータにする。
         internal string Build(NpgsqlCommand cmd)
         {
+            if (!Enum.IsDefined(typeof(GroupByDrug), Group) || Own < 0 || Own > 2 ||
+                Generic < 0 || Generic > 3 || Source < 0 || Source > 3)
+                throw new AnalyticsException("集計条件を選び直してください。");
+            if (Medicine?.IndexOf('\0') >= 0 || Hospital?.IndexOf('\0') >= 0)
+                throw new AnalyticsException("検索条件に使用できない文字が含まれています。");
             if (!ValidMonth(Start) || !ValidMonth(End) ||
                 (!string.IsNullOrEmpty(End) && string.CompareOrdinal(Start,End)>0))
                 throw new AnalyticsException("開始年月と終了年月を確認してください。");

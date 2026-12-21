@@ -313,9 +313,47 @@ internal static class AnalyticsTests
             AppAuthentication.Current.Administrator=false;
             TestForm();
             AppAuthentication.Current.Administrator=true;
+            Sql(db,"CREATE EXTENSION pg_trgm WITH SCHEMA public");
+            Console.WriteLine("pg_trgm functions: " + Sql(db,@"SELECT count(*) FROM pg_proc p
+                JOIN pg_depend d ON d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e'
+                JOIN pg_extension e ON e.oid=d.refobjid WHERE e.extname='pg_trgm'
+                AND has_function_privilege('oqs_analytics',p.oid,'EXECUTE')"));
+            Check((await Run("")).FunctionWarning == null,"standard pg_trgm");
             await TestSearch(db);
+            Sql(db,"ALTER FUNCTION public.similarity(text,text) SECURITY DEFINER");
+            await Deny("pg_trgm security definer");
+            Sql(db,"ALTER FUNCTION public.similarity(text,text) SECURITY INVOKER");
+            Sql(db,"CREATE FUNCTION public.test_analysis() RETURNS int LANGUAGE SQL AS 'SELECT 1'");
+            foreach (var grant in new[]{"PUBLIC", "分析ロールの EXECUTE"})
+            {
+                var check = await Run("");
+                Check(check.FunctionWarning != null && check.FunctionWarning.Contains("public.test_analysis()")
+                    && check.FunctionWarning.Contains(grant),"basic warning " + grant);
+                var choices = await AnalyticsQueryService.InstitutionsAsync(5,CancellationToken.None);
+                Check(choices.FunctionWarning != null && choices.Institutions.Length > 0,"choices with warning");
+                var summary = await AnalyticsQueryService.SearchAsync(new PresetQuery(),100,5,CancellationToken.None);
+                Check(summary.FunctionWarning != null && summary.Table.Rows.Count > 0,"search with warning");
+                var literal = await AnalyticsQueryService.SearchAsync(new PresetQuery {
+                    Medicine="O'Brien; --", Hospital="病院' OR '1'='1"
+                },100,5,CancellationToken.None);
+                Check(literal.Table.Rows.Count == 0,"literal search values");
+                try { await Run(Count); throw new Exception("Unexpected function access"); }
+                catch (AnalyticsException ex)
+                {
+                    Check(ex.Message.Contains("public.test_analysis()") && ex.Message.Contains(grant),ex.Message);
+                }
+                Sql(db,"REVOKE EXECUTE ON FUNCTION public.test_analysis() FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.test_analysis() TO oqs_analytics");
+            }
+            Sql(db,"ALTER EXTENSION pg_trgm ADD FUNCTION public.test_analysis()");
+            await Deny("non-native pg_trgm member");
+            Sql(db,"ALTER EXTENSION pg_trgm DROP FUNCTION public.test_analysis()");
+            Sql(db,"DROP FUNCTION public.test_analysis()");
+            await Run("");
+            Console.WriteLine("PASS: function privilege diagnostics and recovery");
             Sql(db,"GRANT SELECT(ptname) ON drug_history TO PUBLIC");
             await Deny("PUBLIC patient column");
+            try { await Run(""); throw new Exception("Basic check allowed patient access"); }
+            catch (AnalyticsException ex) { Check(ex.Message.Contains("VIEW以外"),ex.Message); }
             Sql(db,"REVOKE SELECT(ptname) ON drug_history FROM PUBLIC");
             foreach (var login in new[]{app,postgres})
             using (var limited = new NpgsqlConnection(login))

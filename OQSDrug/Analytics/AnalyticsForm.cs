@@ -158,6 +158,13 @@ SELECT、WITH、GROUP BY、ORDER BY、基本的な集計・ウィンドウ関数
             status.Text = message;
         }
 
+        private void ShowQueryStatus(string message, string warning, bool limited=false)
+        {
+            if (warning == null) { ShowStatus(message, limited); return; }
+            ShowStatus(message + "　警告：SQL直接入力は制限されています。" + (admin ? warning : ""), limited);
+            if (!limited) status.ForeColor = Color.DarkGoldenrod;
+        }
+
         private void EnableControls()
         {
             bool idle = active == null;
@@ -224,22 +231,24 @@ SELECT、WITH、GROUP BY、ORDER BY、基本的な集計・ウィンドウ関数
                 if (verify)
                 {
                     ready=true;
+                    string warning = data.FunctionWarning;
                     if (search != null)
                     {
                         ShowStatus("医療機関名を読み込んでいます…");
                         var token = active.Token;
                         var list = await AnalyticsQueryService.InstitutionsAsync((int)seconds.Value, token);
+                        warning = list.FunctionWarning;
                         var names = await Task.Run(() => SortInstitutions(list.Institutions, token), token);
                         search.SetInstitutions(names);
                     }
-                    ShowStatus("読み取り専用接続を確認しました。実行のたびに権限を再確認します。");
+                    ShowQueryStatus("読み取り専用接続を確認しました。検索・集計を利用できます。", warning);
                 }
                 else
                 {
                     grid.DataSource = data.Table;
                     result = data;
-                    ShowStatus($"取得 {data.Table.Rows.Count:N0} 行　{data.Milliseconds:N0} ms　" +
-                        (data.Limit == null ? "" : data.Limit + "に達したため一部のみ表示しています。"), data.Limit != null);
+                    ShowQueryStatus($"取得 {data.Table.Rows.Count:N0} 行　{data.Milliseconds:N0} ms　" +
+                        (data.Limit == null ? "" : data.Limit + "に達したため一部のみ表示しています。"), data.FunctionWarning, data.Limit != null);
                 }
             }
             catch (OperationCanceledException) { ShowStatus(active.IsCancellationRequested ? "中止しました。" : "制限時間を超えました。",true); }
