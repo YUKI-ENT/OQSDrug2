@@ -23,6 +23,11 @@ namespace OQSDrug
             });
             if (AppAuthentication.Current.Administrator)
             {
+                menu.DropDownItems.Add("薬歴統計・分析", null, (s, e) =>
+                {
+                    if (!AppAuthentication.TryAuthorize(this, "analytics.open", true)) return;
+                    using (var form = new Analytics.AnalyticsForm()) form.ShowDialog(this);
+                });
                 menu.DropDownItems.Add("バックアップ鍵の管理", null, (s,e) =>
                 {
                     if (!AppAuthentication.TryAuthorize(this,"backup.settings",true)) return;

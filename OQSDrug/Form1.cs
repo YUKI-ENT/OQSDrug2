@@ -7438,7 +7438,7 @@ namespace OQSDrug
                         }
                         else
                         {
-                            await AddLogAsync("KOROdataが更新されているため、drug_code_mapテーブルを再構築します…");
+                            await AddLogAsync("KOROdataが更新されているため、drug_code_mapテーブルを更新します…");
                                                        
                             // === 5) 高速ルートで全入れ替え（DBごとに最速を使用）===
                             if (conn is Npgsql.NpgsqlConnection pg)
@@ -7447,7 +7447,7 @@ namespace OQSDrug
                                 await BulkLoadPostgresFromMedisAsync(pg, koroPath, koroVersion.Value);
                                 await BulkLoadPostgresFromContraindicationAsync(pg, koroPath, koroVersion.Value);
 
-                                // 大量挿入後に補助インデックス再作成（既存の RebuildIndexesAsync をそのまま呼んでOK）
+                                // 他のマスタのインデックス再作成と統計更新
                                 await RebuildIndexesAsync(pg);
                             }
                             else if (conn is System.Data.OleDb.OleDbConnection acc)
@@ -7505,131 +7505,23 @@ namespace OQSDrug
 
         private async Task BulkLoadPostgresFromKoroAsync(Npgsql.NpgsqlConnection pgConn, string koroPath, DateTime koroVersion)
         {
-            var nowUns = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+            const string sql = @"
+                SELECT
+                    医薬品コード   AS ReceptCode,
+                    薬価基準コード AS MedisCode,
+                    漢字名称       AS drugn,
+                    後発品         AS IsGenericByte,
+                    金額           AS Price
+                FROM TG医薬品マスター
+                WHERE 薬価基準コード IS NOT NULL";
 
-            using (var tx = pgConn.BeginTransaction())
+            using (var source = await DynamicsDataSource.OpenReaderAsync(koroPath, sql, rowLevelLocking: true))
             {
-                // 速度チューニング
-                using (var set = pgConn.CreateCommand())
-                {
-                    set.Transaction = tx;
-                    set.CommandText = "SET LOCAL synchronous_commit TO OFF";
-                    set.ExecuteNonQuery();
-                }
-
-                // ★ DROP → CREATE
-                using (var ddl = pgConn.CreateCommand())
-                {
-                    ddl.Transaction = tx;
-                    ddl.CommandText = @"
-                        DROP TABLE IF EXISTS public.drug_code_map;
-
-                        CREATE TABLE public.drug_code_map
-                        (
-                            drugc       character varying(64)  NOT NULL,
-                            yj_code     character varying(32)  NOT NULL,
-                            yj7         character varying(7),
-                            drugn       text,
-                            is_generic  boolean,
-                            price       numeric,
-                            updated_at  timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-                            CONSTRAINT drug_code_map_pkey PRIMARY KEY (drugc)
-                        );
-
-                        ALTER TABLE public.drug_code_map OWNER TO postgres;
-
-                        CREATE INDEX IF NOT EXISTS idx_drug_code_map_yj
-                            ON public.drug_code_map USING btree (yj_code ASC NULLS LAST);
-
-                        CREATE INDEX IF NOT EXISTS idx_drug_code_map_yj7
-                            ON public.drug_code_map USING btree (yj7 ASC NULLS LAST);";
-                                            ddl.ExecuteNonQuery();
-                }
-
-                // KORO (Access) から読み出し
-                {
-
-                    const string sql = @"
-                        SELECT 
-                            医薬品コード   AS ReceptCode,
-                            薬価基準コード AS MedisCode,
-                            漢字名称       AS drugn,
-                            後発品         AS IsGenericByte,
-                            金額           AS Price
-                        FROM TG医薬品マスター
-                        WHERE 薬価基準コード IS NOT NULL";
-
-                    using (var source = await DynamicsDataSource.OpenReaderAsync(koroPath, sql, rowLevelLocking: true))
-                    using (var r = source.Reader)
-                    using (var writer = pgConn.BeginBinaryImport(@"
-                        COPY public.drug_code_map 
-                        (drugc, yj_code, yj7, drugn, is_generic, price, updated_at) 
-                        FROM STDIN (FORMAT BINARY)"))
-                    {
-                        CommonFunctions.ReceptToMedisCodeMap.Clear();
-                        int i = 0;
-
-                        while (await r.ReadAsync())
-                        {
-                            string recept = CommonFunctions.NormalizeDrugCode(r["ReceptCode"]?.ToString());
-                            string yj = r["MedisCode"]?.ToString() ?? "";
-                            string yj7 = (yj.Length >= 7) ? yj.Substring(0, 7) : yj;
-                            string drugn = r["drugn"]?.ToString() ?? "";
-
-                            // 後発品列（Byte）: 0=先発, 1=後発 と仮定
-                            bool? isGeneric = null;
-                            if (r["IsGenericByte"] != DBNull.Value)
-                            {
-                                byte b = Convert.ToByte(r["IsGenericByte"]);
-                                isGeneric = (b != 0); // 1=後発, 0=先発
-                            }
-
-                            decimal? price = null;
-                            if (r["Price"] != DBNull.Value)
-                            {
-                                double d = Convert.ToDouble(r["Price"]);
-                                price = Convert.ToDecimal(d);
-                            }
-
-                            writer.StartRow();
-                            writer.Write(recept, NpgsqlTypes.NpgsqlDbType.Varchar);
-                            writer.Write(yj, NpgsqlTypes.NpgsqlDbType.Varchar);
-                            writer.Write(yj7, NpgsqlTypes.NpgsqlDbType.Varchar);
-                            writer.Write(drugn, NpgsqlTypes.NpgsqlDbType.Text); 
-                            writer.Write(isGeneric.HasValue ? (object)isGeneric.Value : DBNull.Value, NpgsqlTypes.NpgsqlDbType.Boolean);
-                            writer.Write(price.HasValue ? (object)price.Value : DBNull.Value, NpgsqlTypes.NpgsqlDbType.Numeric);
-                            writer.Write(nowUns, NpgsqlTypes.NpgsqlDbType.Timestamp);
-
-                            if (!CommonFunctions.ReceptToMedisCodeMap.ContainsKey(recept))
-                                CommonFunctions.ReceptToMedisCodeMap[recept] = yj;
-
-                            if (++i % 5000 == 0)
-                                await AddLogAsync($"…{i} 件COPY中 (drug_code_map)");
-                        }
-
-                        writer.Complete();
-                    }
-                }
-
-                // バージョン更新
-                using (var delVer = pgConn.CreateCommand())
-                {
-                    delVer.Transaction = tx;
-                    delVer.CommandText = "DELETE FROM drug_code_map_version WHERE id = 1";
-                    await delVer.ExecuteNonQueryAsync();
-                }
-                using (var insVer = pgConn.CreateCommand())
-                {
-                    insVer.Transaction = tx;
-                    insVer.CommandText = "INSERT INTO drug_code_map_version (id, source_version) VALUES (1, @v)";
-                    insVer.Parameters.Add(new Npgsql.NpgsqlParameter("@v", koroVersion));
-                    await insVer.ExecuteNonQueryAsync();
-                }
-
-                tx.Commit();
+                var report = await DrugCodeMapUpdater.ReplaceAsync(pgConn, source.Reader, koroVersion,
+                    count => AddLogAsync($"…{count} 件COPY中 (drug_code_map)"));
+                await AddLogAsync(report);
             }
         }
-
 
         private async Task BulkLoadAccessFromKoroAsync(System.Data.OleDb.OleDbConnection accConn, string koroPath, DateTime koroVersion)
         {
@@ -7923,12 +7815,6 @@ namespace OQSDrug
                 // PostgreSQL
                 // ------------------------------
 
-                // drug_code_map
-                try { await ExecNonQueryAsync(conn, null, "DROP INDEX IF EXISTS idx_drug_code_map_yj"); } catch { }
-                try { await ExecNonQueryAsync(conn, null, "DROP INDEX IF EXISTS idx_drug_code_map_yj7"); } catch { }
-                try { await ExecNonQueryAsync(conn, null, "CREATE INDEX IF NOT EXISTS idx_drug_code_map_yj  ON public.drug_code_map(yj_code)"); } catch { }
-                try { await ExecNonQueryAsync(conn, null, "CREATE INDEX IF NOT EXISTS idx_drug_code_map_yj7 ON public.drug_code_map(yj7)"); } catch { }
-
                 // drug_medis_generic
                 try { await ExecNonQueryAsync(conn, null, "DROP INDEX IF EXISTS idx_medis_yj_code"); } catch { }
                 try { await ExecNonQueryAsync(conn, null, "DROP INDEX IF EXISTS idx_medis_brand_name"); } catch { }
@@ -8030,25 +7916,32 @@ namespace OQSDrug
         // ターゲットDB：必要テーブル・インデックスを用意
         private async Task EnsureTablesAsync(IDbConnection conn)
         {
-            // drug_code_map
-            try
+            if (conn is Npgsql.NpgsqlConnection pg)
             {
-                await ExecNonQueryAsync(conn, null,
-                    "CREATE TABLE IF NOT EXISTS drug_code_map (" +
-                    "drugc VARCHAR(64) PRIMARY KEY, " +
-                    "yj_code VARCHAR(32) NOT NULL, " +
-                    "yj7 VARCHAR(7), " +
-                    "drugn TEXT, " +
-                    "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
-                );
+                await DrugCodeMapUpdater.EnsureAsync(pg);
             }
-            catch { /* AccessではIF NOT EXISTS不可のため無視 */ }
+            else
+            {
+                // drug_code_map
+                try
+                {
+                    await ExecNonQueryAsync(conn, null,
+                        "CREATE TABLE IF NOT EXISTS drug_code_map (" +
+                        "drugc VARCHAR(64) PRIMARY KEY, " +
+                        "yj_code VARCHAR(32) NOT NULL, " +
+                        "yj7 VARCHAR(7), " +
+                        "drugn TEXT, " +
+                        "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+                    );
+                }
+                catch { /* AccessではIF NOT EXISTS不可のため無視 */ }
 
-            // yj_code / yj7 インデックス
-            try { await ExecNonQueryAsync(conn, null, "CREATE INDEX IF NOT EXISTS idx_drug_code_map_yj ON drug_code_map(yj_code)"); } catch { }
-            try { await ExecNonQueryAsync(conn, null, "CREATE INDEX IF NOT EXISTS idx_drug_code_map_yj7 ON drug_code_map(yj7)"); } catch { }
+                // yj_code / yj7 インデックス
+                try { await ExecNonQueryAsync(conn, null, "CREATE INDEX IF NOT EXISTS idx_drug_code_map_yj ON drug_code_map(yj_code)"); } catch { }
+                try { await ExecNonQueryAsync(conn, null, "CREATE INDEX IF NOT EXISTS idx_drug_code_map_yj7 ON drug_code_map(yj7)"); } catch { }
 
-            // Access では TEXT 型や DATETIME 型で作られる想定。既存環境に合わせてください。
+                // Access では TEXT 型や DATETIME 型で作られる想定。既存環境に合わせてください。
+            }
 
             // drug_code_map_version
             try
@@ -8094,8 +7987,7 @@ namespace OQSDrug
                     }
 
                     // 置換（エラー時の巻き込みを避けるため一時Dictを使用）
-                    CommonFunctions.ReceptToMedisCodeMap.Clear();
-                    foreach (var kv in temp) CommonFunctions.ReceptToMedisCodeMap[kv.Key] = kv.Value;
+                    CommonFunctions.ReceptToMedisCodeMap = temp;
                 }
             }
         }

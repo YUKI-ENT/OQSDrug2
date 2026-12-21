@@ -197,6 +197,20 @@
     <Compile Include="DynamicsDataSource.cs" />
     <Compile Include="ResImportWorker.cs" />
     <Compile Include="ResImportTiming.cs" />
+    <Compile Include="Analytics\AnalyticsForm.cs" />
+    <Compile Include="Analytics\AnalyticsConnectionFactory.cs" />
+    <Compile Include="Analytics\AnalyticsQueryService.cs" />
+    <Compile Include="Analytics\SqlValidationService.cs" />
+    <Compile Include="Analytics\CsvExportService.cs" />
+    <None Include="Analytics\Sql\00_check_environment.sql" />
+    <Compile Include="Analytics\AnalyticsSetupService.cs" />
+    <EmbeddedResource Include="Analytics\Sql\01_setup.sql">
+      <LogicalName>Analytics.Setup.sql</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Analytics\Sql\02_verify.sql">
+      <LogicalName>Analytics.Verify.sql</LogicalName>
+    </EmbeddedResource>
+    <Compile Include="DrugCodeMapUpdater.cs" />
     <Compile Include="DrugImportLookup.cs" />
     <Compile Include="PatientViewLoadState.cs" />
     <Compile Include="CustomToolStripRenderer.cs" />
