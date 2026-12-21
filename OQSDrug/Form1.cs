@@ -147,6 +147,17 @@ namespace OQSDrug
             //InitializeTimer();
         }
 
+        private void toolStripButtonAnalysis_Click(object sender, EventArgs e)
+        {
+            if (!AppAuthentication.TryAuthorize(this, "analytics.open")) return;
+            using (var form = new Analytics.AnalyticsForm())
+            {
+                if (!Visible || WindowState == FormWindowState.Minimized)
+                    form.StartPosition = FormStartPosition.CenterScreen;
+                form.ShowDialog(this);
+            }
+        }
+
         private void toolStripButtonDynaViewer_Click(object sender, EventArgs e)
         {
             if (!IsPostgresMode())
@@ -6473,6 +6484,8 @@ namespace OQSDrug
             ToolStripItem pmdaMenuItem = contextMenu.Items.Add("PMDA薬情",Properties.Resources.PMDA, toolStripButtonPMDA_Click);
             ToolStripItem dynaViewerMenuItem = contextMenu.Items.Add("資格確認一覧", Properties.Resources.Person, toolStripButtonDynaViewer_Click);
             ToolStripItem bulkToolMenuItem = contextMenu.Items.Add("Bulk Tool", Properties.Resources.People, toolStripButtonBulkTool_Click);
+            if (AppAuthentication.Current != null)
+                contextMenu.Items.Add("分析", toolStripButtonAnalysis.Image, toolStripButtonAnalysis_Click);
             bool postgresOnlyFeaturesEnabled = IsPostgresMode();
             pmdaMenuItem.Enabled = postgresOnlyFeaturesEnabled;
             dynaViewerMenuItem.Enabled = postgresOnlyFeaturesEnabled;

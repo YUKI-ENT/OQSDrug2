@@ -16,7 +16,10 @@ namespace OQSDrug.Analytics
             source = List(115,"すべて","レセプト","調剤情報","処方情報"),
             ranking = List(112,"件数順","患者数順");
         private readonly TextBox name = new TextBox {Width=218,MaxLength=128},
-            yj = new TextBox {Width=130,MaxLength=12}, institution = new TextBox {Width=198,MaxLength=128};
+            yj = new TextBox {Width=130,MaxLength=12};
+        private readonly ComboBox institution = new ComboBox {
+            Width=198, DropDownWidth=440, MaxLength=128, DropDownStyle=ComboBoxStyle.DropDown
+        };
         private readonly CheckBox units = new CheckBox {Text="単位別に数量を表示",AutoSize=true,Margin=new Padding(10,6,0,0)};
         private readonly DateTimePicker start = Month(), end = Month();
         private readonly Label note = new Label {AutoSize=true, ForeColor=Color.DarkSlateGray, Padding=new Padding(4)};
@@ -75,7 +78,7 @@ namespace OQSDrug.Analytics
                 category.SelectedIndex=group.SelectedIndex=ranking.SelectedIndex=generic.SelectedIndex=source.SelectedIndex=0;
                 own.SelectedIndex=Properties.Settings.Default.OmitMyOrg ? 1 : 0;
                 start.Checked=end.Checked=units.Checked=false;
-                name.Clear(); yj.Clear(); institution.Clear();
+                name.Clear(); yj.Clear(); institution.SelectedIndex=-1; institution.Text="";
                 UpdateNote();
             };
             preset.SelectedIndexChanged += (s,e) => {
@@ -107,11 +110,26 @@ namespace OQSDrug.Analytics
             sub.SelectedIndexChanged += (s,e) => UpdateNote();
             group.SelectedIndexChanged += (s,e) => UpdateNote();
             foreach (var box in new[] { own,generic,source,ranking }) box.SelectedIndexChanged += (s,e)=>Changed?.Invoke();
-            foreach (var box in new[] { name,yj,institution }) box.TextChanged += (s,e)=>Changed?.Invoke();
+            foreach (var box in new Control[] { name,yj,institution }) box.TextChanged += (s,e)=>Changed?.Invoke();
             start.ValueChanged += (s,e)=>Changed?.Invoke();
             end.ValueChanged += (s,e)=>Changed?.Invoke();
             units.CheckedChanged += (s,e)=>Changed?.Invoke();
             UpdateNote();
+        }
+
+        internal void SetInstitutions(string[] names)
+        {
+            string text = institution.Text;
+            bool selected = institution.SelectedIndex >= 0;
+            institution.BeginUpdate();
+            try
+            {
+                institution.Items.Clear();
+                institution.Items.AddRange(names);
+                if (selected) institution.SelectedItem = text;
+                if (institution.SelectedIndex < 0) institution.Text = text;
+            }
+            finally { institution.EndUpdate(); }
         }
 
         private void UpdateNote(bool manual=true)
@@ -144,7 +162,7 @@ namespace OQSDrug.Analytics
         internal PresetQuery Read() => new PresetQuery {
             Category=category.SelectedItem as DrugCategory, Subcategory=sub.SelectedItem as DrugCategory,
             Group=(GroupByDrug)group.SelectedIndex, RankPatients=ranking.SelectedIndex==1, SplitUnits=units.Checked,
-            Medicine=name.Text.Trim(), Yj=yj.Text.Trim(), Hospital=institution.Text.Trim(),
+            Medicine=name.Text.Trim(), Yj=yj.Text.Trim(), Hospital=institution.Text.Trim(), ExactHospital=institution.SelectedItem as string == institution.Text,
             Own=own.SelectedIndex, Source=source.SelectedIndex, Generic=generic.SelectedIndex,
             Start=start.Checked ? start.Value.ToString("yyyyMM",CultureInfo.InvariantCulture) : null,
             End=end.Checked ? end.Value.ToString("yyyyMM",CultureInfo.InvariantCulture) : null

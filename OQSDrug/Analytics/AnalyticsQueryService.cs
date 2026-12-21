@@ -16,6 +16,7 @@ namespace OQSDrug.Analytics
         internal string Limit;
         internal long Milliseconds;
         internal string QueryId;
+        internal string[] Institutions;
     }
 
     internal sealed class AnalyticsException : Exception
@@ -44,7 +45,10 @@ namespace OQSDrug.Analytics
                 return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(sql))).Replace("-", "");
         }
 
-        private static Task<AnalyticsResult> ExecuteAsync(string input, PresetQuery preset, int rows, int seconds, CancellationToken token)
+        internal static Task<AnalyticsResult> InstitutionsAsync(int seconds, CancellationToken token)
+            => ExecuteAsync("", null, 1, seconds, token, true);
+
+        private static Task<AnalyticsResult> ExecuteAsync(string input, PresetQuery preset, int rows, int seconds, CancellationToken token, bool institutions=false)
         {
             return Task.Run(async () =>
             {
@@ -55,7 +59,7 @@ namespace OQSDrug.Analytics
                 var service = AppAuthentication.Service;
                 var user = AppAuthentication.Current;
                 var watch = Stopwatch.StartNew();
-                var action = preset != null ? "analytics.search" : requiresAdmin ? "analytics.sql" : "analytics.check";
+                var action = institutions ? "analytics.institutions" : preset != null ? "analytics.search" : requiresAdmin ? "analytics.sql" : "analytics.check";
                 service.Audit(user, action, id, requiresAdmin);
                 var state = "failed";
                 var result = new AnalyticsResult { QueryId = id };
@@ -88,7 +92,16 @@ namespace OQSDrug.Analytics
                                 id += " " + Fingerprint(sql);
                                 result.QueryId = id;
                             }
-                            if (sql != null)
+                            if (institutions)
+                            {
+                                cmd.CommandText = @"SELECT DISTINCT institution_name FROM analytics.v_drug_analytics
+                                                    WHERE institution_name IS NOT NULL AND institution_name <> ''";
+                                var names = new System.Collections.Generic.List<string>();
+                                using (var reader = await cmd.ExecuteReaderAsync(timeout.Token))
+                                    while (await reader.ReadAsync(timeout.Token)) names.Add(reader.GetString(0));
+                                result.Institutions = names.ToArray();
+                            }
+                            else if (sql != null)
                             {
                                 cmd.CommandText = "SELECT * FROM (" + sql + ") AS result LIMIT " + (rows + 1);
                                 using (var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, timeout.Token))
@@ -120,7 +133,7 @@ namespace OQSDrug.Analytics
                 {
                     result.Milliseconds = watch.ElapsedMilliseconds;
                     service.Audit(user, action + "." + state,
-                        $"{id} ms={result.Milliseconds} rows={result.Table.Rows.Count}", requiresAdmin);
+                        $"{id} ms={result.Milliseconds} rows={result.Institutions?.Length ?? result.Table.Rows.Count}", requiresAdmin);
                 }
             }, token);
         }

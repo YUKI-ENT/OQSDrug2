@@ -51,7 +51,7 @@ namespace OQSDrug.Analytics
         internal DrugCategory Category, Subcategory;
         internal string Start, End, Medicine, Yj, Hospital;
         internal int Own, Generic, Source;
-        internal bool SplitUnits, RankPatients;
+        internal bool SplitUnits, RankPatients, ExactHospital;
 
         // SQLの構造は固定。条件・分類ファイルの値はすべて型付きパラメータにする。
         internal string Build(NpgsqlCommand cmd)
@@ -87,7 +87,7 @@ namespace OQSDrug.Analytics
             Match("startmonth",Start,"record_month >= @startmonth");
             Match("endmonth",End,"record_month <= @endmonth");
             Match("medicine",Medicine,"(strpos(lower(drug_name),lower(@medicine))>0 OR strpos(lower(ingredient_name),lower(@medicine))>0)");
-            Match("hospital",Hospital,"(strpos(institution_name,@hospital)>0 OR strpos(institution_code,@hospital)>0)");
+            Match("hospital",Hospital,ExactHospital ? "institution_name = @hospital" : "(strpos(institution_name,@hospital)>0 OR strpos(institution_code,@hospital)>0)");
             Match("yj",Yj,"starts_with(upper(yj_code),upper(@yj))");
             if (Own==1) where.Add("prisorg <> 1");
             if (Own==2) where.Add("prisorg = 1");

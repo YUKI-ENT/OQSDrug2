@@ -1,6 +1,7 @@
 using System;
 using System.Data;
 using System.Drawing;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -169,6 +170,31 @@ SELECT、WITH、GROUP BY、ORDER BY、基本的な集計・ウィンドウ関数
             export.Enabled = admin && idle && result != null && result.Table.Rows.Count > 0;
         }
 
+        internal static string[] SortInstitutions(string[] names, CancellationToken token)
+        {
+            // .NET Framework から Windows の読み解析を利用。日本語機能がない環境では表記で並べる。
+            var japanese = StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("ja-JP"), true);
+            try
+            {
+                var analyzer = Type.GetType("Windows.Globalization.JapanesePhoneticAnalyzer, Windows.Globalization, ContentType=WindowsRuntime");
+                var words = analyzer?.GetMethod("GetWords", new[] { typeof(string) });
+                if (words != null)
+                {
+                    var yomi = words.ReturnType.GetGenericArguments()[0].GetProperty("YomiText");
+                    string Reading(string name)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var parts = (System.Collections.IEnumerable)words.Invoke(null, new object[] { name });
+                        return string.Concat(parts.Cast<object>().Select(part => (string)yomi.GetValue(part)));
+                    }
+                    return names.OrderBy(Reading, japanese).ThenBy(n => n, japanese).ToArray();
+                }
+            }
+            catch (Exception ex) when (ex is System.Reflection.TargetInvocationException || ex is TypeLoadException ||
+                                       ex is System.Runtime.InteropServices.COMException) { }
+            return names.OrderBy(n => n, japanese).ToArray();
+        }
+
         private async Task ExecuteAsync(bool verify)
         {
             if (active != null || (!verify && !ready)) return;
@@ -195,7 +221,19 @@ SELECT、WITH、GROUP BY、ORDER BY、基本的な集計・ウィンドウ関数
                 var data = verify || SqlMode
                     ? await AnalyticsQueryService.RunAsync(verify ? "" : editor.Text, (int)rows.Value, (int)seconds.Value, active.Token)
                     : await AnalyticsQueryService.SearchAsync(search.Read(),(int)rows.Value,(int)seconds.Value,active.Token);
-                if (verify) { ready=true; ShowStatus("読み取り専用接続を確認しました。実行のたびに権限を再確認します。"); }
+                if (verify)
+                {
+                    ready=true;
+                    if (search != null)
+                    {
+                        ShowStatus("医療機関名を読み込んでいます…");
+                        var token = active.Token;
+                        var list = await AnalyticsQueryService.InstitutionsAsync((int)seconds.Value, token);
+                        var names = await Task.Run(() => SortInstitutions(list.Institutions, token), token);
+                        search.SetInstitutions(names);
+                    }
+                    ShowStatus("読み取り専用接続を確認しました。実行のたびに権限を再確認します。");
+                }
                 else
                 {
                     grid.DataSource = data.Table;

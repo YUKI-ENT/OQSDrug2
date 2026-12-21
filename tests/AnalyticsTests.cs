@@ -229,6 +229,10 @@ internal static class AnalyticsTests
             INSERT INTO drug_history(ptidmain,metrmonth,drugc,drugn,ingren,prisorg,source,qua1,times,unit,metrdihcd,metrdihnm)
             VALUES (3,'202603','c','除外薬',NULL,2,1,1,1,'g','0010000000','院外'),
                    (4,'202603','d','別の薬','成分',2,1,3,5,'錠','0010000000','院外')");
+        var names = (await AnalyticsQueryService.InstitutionsAsync(5,CancellationToken.None)).Institutions;
+        Check(Array.FindAll(names,n=>n=="院外").Length==1 && !Array.Exists(names,string.IsNullOrWhiteSpace),"distinct institutions");
+        var sorted = AnalyticsForm.SortInstitutions(new[]{"東京病院","青山病院","大阪病院"},CancellationToken.None);
+        Check(sorted[0]=="青山病院" && sorted[1]=="大阪病院","institution readings");
         Task<AnalyticsResult> Search(PresetQuery q) => AnalyticsQueryService.SearchAsync(q,100,5,CancellationToken.None);
         foreach (GroupByDrug group in Enum.GetValues(typeof(GroupByDrug)))
         {

@@ -73,6 +73,7 @@
             this.toolStripSeparatorDebug1 = new System.Windows.Forms.ToolStripSeparator();
             this.toolStripButtonDynaViewer1 = new System.Windows.Forms.ToolStripButton();
             this.toolStripButtonBulkTool = new System.Windows.Forms.ToolStripButton();
+            this.toolStripButtonAnalysis = new System.Windows.Forms.ToolStripButton();
             this.toolStripComboBoxDBProviders = new System.Windows.Forms.ToolStripComboBox();
             this.toolStripComboBoxConnectionMode = new System.Windows.Forms.ToolStripComboBox();
             this.toolStripTextBoxDebug = new System.Windows.Forms.ToolStripTextBox();
@@ -98,7 +99,7 @@
             this.dataGridView1.Name = "dataGridView1";
             this.dataGridView1.ReadOnly = true;
             this.dataGridView1.RowTemplate.Height = 21;
-            this.dataGridView1.Size = new System.Drawing.Size(949, 432);
+            this.dataGridView1.Size = new System.Drawing.Size(1101, 432);
             this.dataGridView1.TabIndex = 2;
             this.dataGridView1.CellDoubleClick += new System.Windows.Forms.DataGridViewCellEventHandler(this.dataGridView1_CellDoubleClick);
             this.dataGridView1.CellFormatting += new System.Windows.Forms.DataGridViewCellFormattingEventHandler(this.dataGridView1_CellFormatting);
@@ -114,9 +115,8 @@
             this.listViewLog.HideSelection = false;
             this.listViewLog.Location = new System.Drawing.Point(422, 91);
             this.listViewLog.Name = "listViewLog";
-            this.listViewLog.Size = new System.Drawing.Size(539, 176);
+            this.listViewLog.Size = new System.Drawing.Size(691, 176);
             this.listViewLog.TabIndex = 8;
-            this.toolTip1.SetToolTip(this.listViewLog, "ログを表示します");
             this.listViewLog.UseCompatibleStateImageBehavior = false;
             this.listViewLog.View = System.Windows.Forms.View.Details;
             this.listViewLog.SizeChanged += new System.EventHandler(this.listViewLog_SizeChanged);
@@ -408,6 +408,7 @@
             this.toolStripSeparatorDebug1,
             this.toolStripButtonDynaViewer1,
             this.toolStripButtonBulkTool,
+            this.toolStripButtonAnalysis,
             this.toolStripComboBoxDBProviders,
             this.toolStripComboBoxConnectionMode,
             this.toolStripTextBoxDebug,
@@ -415,7 +416,7 @@
             this.toolStripVersion.LayoutStyle = System.Windows.Forms.ToolStripLayoutStyle.HorizontalStackWithOverflow;
             this.toolStripVersion.Location = new System.Drawing.Point(0, 0);
             this.toolStripVersion.Name = "toolStripVersion";
-            this.toolStripVersion.Size = new System.Drawing.Size(973, 29);
+            this.toolStripVersion.Size = new System.Drawing.Size(1125, 29);
             this.toolStripVersion.Stretch = true;
             this.toolStripVersion.TabIndex = 3;
             this.toolStripVersion.Text = "toolStrip1";
@@ -573,11 +574,20 @@
             this.toolStripButtonBulkTool.Text = "BulkTool";
             this.toolStripButtonBulkTool.Click += new System.EventHandler(this.toolStripButtonBulkTool_Click);
             // 
+            // toolStripButtonAnalysis
+            // 
+            this.toolStripButtonAnalysis.Image = global::OQSDrug.Properties.Resources.Retort;
+            this.toolStripButtonAnalysis.ImageTransparentColor = System.Drawing.Color.Magenta;
+            this.toolStripButtonAnalysis.Name = "toolStripButtonAnalysis";
+            this.toolStripButtonAnalysis.Size = new System.Drawing.Size(59, 26);
+            this.toolStripButtonAnalysis.Text = "分析";
+            this.toolStripButtonAnalysis.Click += new System.EventHandler(this.toolStripButtonAnalysis_Click);
+            // 
             // toolStripComboBoxDBProviders
             // 
             this.toolStripComboBoxDBProviders.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.toolStripComboBoxDBProviders.Name = "toolStripComboBoxDBProviders";
-            this.toolStripComboBoxDBProviders.Size = new System.Drawing.Size(180, 23);
+            this.toolStripComboBoxDBProviders.Size = new System.Drawing.Size(180, 29);
             this.toolStripComboBoxDBProviders.ToolTipText = "OleDbプロバイダを設定します";
             this.toolStripComboBoxDBProviders.Visible = false;
             this.toolStripComboBoxDBProviders.SelectedIndexChanged += new System.EventHandler(this.toolStripComboBoxDBProviders_SelectedIndexChanged);
@@ -616,7 +626,7 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackgroundImageLayout = System.Windows.Forms.ImageLayout.Center;
-            this.ClientSize = new System.Drawing.Size(973, 717);
+            this.ClientSize = new System.Drawing.Size(1125, 717);
             this.Controls.Add(this.groupBox2);
             this.Controls.Add(this.label1);
             this.Controls.Add(this.groupBox1);
@@ -692,6 +702,7 @@
         private System.Windows.Forms.ToolStripButton toolStripButtonPMDA;
         private System.Windows.Forms.ToolStripButton toolStripButtonDynaViewer1;
         private System.Windows.Forms.ToolStripButton toolStripButtonBulkTool;
+        private System.Windows.Forms.ToolStripButton toolStripButtonAnalysis;
     }
 }
 
