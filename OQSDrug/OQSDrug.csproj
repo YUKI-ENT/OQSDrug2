@@ -197,6 +197,11 @@
     <Compile Include="DynamicsDataSource.cs" />
     <Compile Include="ResImportWorker.cs" />
     <Compile Include="ResImportTiming.cs" />
+    <Compile Include="Analytics\DrugSearchPanel.cs" />
+    <Compile Include="Analytics\PresetQuery.cs" />
+    <Content Include="Analytics\Resources\drug_categories.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Compile Include="Analytics\AnalyticsForm.cs" />
     <Compile Include="Analytics\AnalyticsConnectionFactory.cs" />
     <Compile Include="Analytics\AnalyticsQueryService.cs" />

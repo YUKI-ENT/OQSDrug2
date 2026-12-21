@@ -1,0 +1,12 @@
+[
+  {"Id":"antibacterial","Name":"抗菌薬（暫定）","Prefixes":["61","624"],"Exclude":["616","617"],"Children":[{"Name":"グラム陽性菌","Prefixes":["611"]},{"Name":"グラム陰性菌","Prefixes":["612"]},{"Name":"グラム陽性・陰性菌","Prefixes":["613"]},{"Name":"グラム陽性菌・マイコプラズマ","Prefixes":["614"]},{"Name":"広域・リケッチア等","Prefixes":["615"]},{"Name":"その他の抗生物質","Prefixes":["619"]},{"Name":"合成抗菌剤","Prefixes":["624"]}]},
+  {"Id":"diabetes","Name":"糖尿病薬","Prefixes":["396","2492"],"Exclude":[],"Children":[{"Name":"糖尿病用剤","Prefixes":["396"]},{"Name":"インスリン製剤","Prefixes":["2492"]}]},
+  {"Id":"bp","Name":"降圧薬","Prefixes":["214"],"Exclude":[],"Children":[]},
+  {"Id":"lipid","Name":"脂質異常症治療薬","Prefixes":["218"],"Exclude":[],"Children":[]},
+  {"Id":"allergy","Name":"その他のアレルギー用薬","Prefixes":["449"],"Exclude":[],"Children":[]},
+  {"Id":"broncho","Name":"気管支拡張剤","Prefixes":["225"],"Exclude":[],"Children":[]},
+  {"Id":"pain","Name":"解熱鎮痛消炎剤","Prefixes":["114"],"Exclude":[],"Children":[]},
+  {"Id":"ulcer","Name":"消化性潰瘍用剤","Prefixes":["232"],"Exclude":[],"Children":[]},
+  {"Id":"mycobacteria","Name":"抗酸菌用・抗結核剤","Prefixes":["616","622"],"Exclude":[],"Children":[]},
+  {"Id":"fungal","Name":"真菌用抗生物質","Prefixes":["617"],"Exclude":[],"Children":[]}
+]

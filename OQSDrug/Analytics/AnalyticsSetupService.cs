@@ -28,6 +28,10 @@ namespace OQSDrug.Analytics
                 WHEN NOT has_schema_privilege(role_id,ns,'USAGE')
                   OR NOT has_table_privilege(role_id,view_id,'SELECT')
                   THEN 'repair'
+                WHEN EXISTS (SELECT FROM pg_database d,
+                    LATERAL aclexplode(coalesce(d.datacl,acldefault('d',d.datdba))) acl
+                    WHERE d.datname=current_database() AND acl.grantee=0 AND acl.privilege_type='TEMPORARY')
+                    THEN 'temp'
                 ELSE 'ready' END
             FROM installed";
 
@@ -40,14 +44,21 @@ namespace OQSDrug.Analytics
             if (state == "ready") return true;
             if (state == "install" && !confirm(
                 "分析専用ロール oqs_analytics、analytics スキーマ、仮名化用の秘密値、分析用VIEWを作成し、参照権限を設定します。\n\n" +
-                "既存の薬歴やDB全体の PUBLIC 権限は変更しません。初期設定後にDB管理者による TEMP 権限などの調整が必要な場合があります。\n\n" +
+                "既存の薬歴は変更しません。一時テーブルの権限調整が必要な場合は別途確認します。\n\n" +
                 "今後、分析用VIEWのバージョン更新と不足した参照権限の補修は自動で行います。\n\n" +
                 "このDBで初期設定を実行しますか？"))
                 return false;
 
             token.ThrowIfCancellationRequested();
-            await Task.Run(() => CheckAsync(service, actor, state, token), token);
-            return true;
+            if (state != "temp")
+                state = await Task.Run(() => CheckAsync(service, actor, state, token), token);
+            if (state != "temp") return true;
+            token.ThrowIfCancellationRequested();
+            if (!confirm("分析を利用するには、このデータベースで全員に共通の「一時テーブルを作る権限」を解除する必要があります。\n\n" +
+                "postgres と個別に権限がある利用者は引き続き使えます。他の一般ユーザーや連携ソフトは一時テーブルを作れなくなる場合があります。\n" +
+                "既存の薬歴や他のデータベースは変更しません。\n\nこの設定を自動で変更しますか？"))
+                return false;
+            return await Task.Run(() => CheckAsync(service, actor, "temp", token), token) == "ready";
         }
 
         private static async Task<string> CheckAsync(AuthenticationService service, AppUser actor,
@@ -57,6 +68,7 @@ namespace OQSDrug.Analytics
             service.Audit(actor, action, admin:true);
             try
             {
+                string finalState;
                 using (var db = service.CreateAnalyticsConnection())
                 {
                     await db.OpenAsync(token);
@@ -80,21 +92,36 @@ namespace OQSDrug.Analytics
                         if (state == "salt")
                             throw new AnalyticsException("仮名化用テーブルがありません。再生成せず停止しました。バックアップを確認してください。");
                         if (requested == null || state == "ready") return state;
+                        if (state == "temp" && requested != "temp") return state;
                         if (state != requested)
                             throw new AnalyticsException("確認中にDBの状態が変わりました。接続・権限確認をやり直してください。");
 
-                        // SQLエディタとは完全に分離し、コンパイル時に組み込んだDDLのみ実行。
-                        using (var stream = typeof(AnalyticsSetupService).Assembly.GetManifestResourceStream("Analytics.Setup.sql"))
-                        using (var reader = new StreamReader(stream))
-                            cmd.CommandText = reader.ReadToEnd();
+                        // 現在の接続先だけを対象にする。識別子はDB側で引用する。
+                        if (state == "temp")
+                            cmd.CommandText = @"DO $temp$ BEGIN
+                                IF NOT pg_has_role(current_user, (SELECT datdba FROM pg_database
+                                    WHERE datname=current_database()), 'USAGE') THEN
+                                    RAISE insufficient_privilege;
+                                END IF;
+                                EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+                            END $temp$;";
+                        else
+                        {
+                            using (var stream = typeof(AnalyticsSetupService).Assembly.GetManifestResourceStream("Analytics.Setup.sql"))
+                            using (var reader = new StreamReader(stream))
+                                cmd.CommandText = reader.ReadToEnd();
+                        }
                         await cmd.ExecuteNonQueryAsync(token);
                         cmd.CommandText = InspectSql;
-                        if (!"ready".Equals(await cmd.ExecuteScalarAsync(token)))
+                        finalState = (string)await cmd.ExecuteScalarAsync(token);
+                        if (finalState != "ready" && !(state != "temp" && finalState == "temp"))
                             throw new AnalyticsException("分析用の設定を確認できなかったため変更を取り消しました。");
                         token.ThrowIfCancellationRequested();
                         tx.Commit();
                     }
                 }
+                service.Audit(actor, action + ".ok", admin:true);
+                return finalState;
             }
             catch (Exception ex)
             {
@@ -109,8 +136,6 @@ namespace OQSDrug.Analytics
                 }
                 throw;
             }
-            service.Audit(actor, action + ".ok", admin:true);
-            return "ready";
         }
     }
 }

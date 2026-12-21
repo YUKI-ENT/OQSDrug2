@@ -15,12 +15,20 @@ namespace OQSDrug.Properties
     {
         internal static Settings Default = new Settings();
         internal string PGTlsCA => "";
+        internal string PGaddress => "127.0.0.1";
+        internal int PGport => 0;
+        internal string PGuser => "";
+        internal string PGpass => "";
+        internal string DBtype => "pg";
+        internal bool OmitMyOrg => false;
     }
 }
 namespace OQSDrug
 {
     internal static class CommonFunctions
     {
+        internal static string PGdatabaseName => "postgres";
+        internal static string decodePassword(string unused) => throw new InvalidOperationException();
         public static NpgsqlConnection CreatePgConnection(string cs, string ca) => new NpgsqlConnection(cs);
         public static Task AddLogAsync(string message, bool fileOnly = false) => Task.CompletedTask;
     }
@@ -59,6 +67,9 @@ internal static class AnalyticsTests
             {
                 var grid = Find<DataGridView>(form, c => true);
                 var run = Find<Button>(form, c => c.Text.Contains("F5"));
+                var tabs = Find<TabControl>(form,c=>true);
+                var preset = Find<ComboBox>(form,c=>c.Items.Count==12);
+                bool admin = AppAuthentication.Current.Administrator;
                 int ticks=0;
                 bool started=false;
                 timer.Tick += (s,e) =>
@@ -70,10 +81,30 @@ internal static class AnalyticsTests
                     }
                     else if (!started && run.Enabled)
                     {
+                        if (tabs.TabCount!=(admin?2:1) || tabs.SelectedIndex!=0 || preset==null)
+                        {
+                            failure=new Exception("default search tab");
+                            timer.Stop(); form.Close(); return;
+                        }
                         started=true;
                         run.PerformClick();
                     }
-                    else if (started && grid.Rows.Count==1 && grid.Columns.Count==3)
+                    else if (started && grid.Rows.Count==2 && grid.Columns.Contains("薬歴件数"))
+                    {
+                        preset.SelectedIndex=1;
+                        if (grid.Rows.Count!=0 || preset.SelectedIndex!=1)
+                        {
+                            failure=new Exception("preset selection");
+                            timer.Stop(); form.Close(); return;
+                        }
+                        if (admin)
+                        {
+                            tabs.SelectedIndex=1;
+                            run.PerformClick();
+                        }
+                        else { timer.Stop(); form.Close(); }
+                    }
+                    else if (started && admin && tabs.SelectedIndex==1 && grid.Rows.Count==1 && grid.Columns.Count==3)
                     {
                         timer.Stop(); form.Close();
                     }
@@ -103,6 +134,21 @@ internal static class AnalyticsTests
     [STAThread]
     static void Main(string[] args)
     {
+        using (var panel = new DrugSearchPanel())
+        {
+            var preset = Find<ComboBox>(panel,c=>c.Items.Count==12);
+            for (int i=1;i<=11;i++)
+            {
+                preset.SelectedIndex=i;
+                var query=panel.Read();
+                Check((query.Category!=null)==(i<=8) && query.Start==null && query.End==null,"preset "+i);
+            }
+            var group = Find<ComboBox>(panel,c=>c.Items.Contains("製品別（YJ12）"));
+            group.SelectedIndex=(int)GroupByDrug.Classification;
+            Check(panel.Expand("613") && panel.Read().Group==GroupByDrug.Subclass,"class");
+            Check(panel.Expand("6131") && panel.Read().Group==GroupByDrug.Ingredient,"subclass");
+            Check(panel.Expand("6131111") && panel.Read().Yj=="6131111" && panel.Read().Group==GroupByDrug.Product,"ingredient");
+        }
         using (var form = new AnalyticsForm()) Check(form.Controls.Count>0,"form");
         foreach (var sql in new[] {
             "delete from "+View, Count+"; SELECT 1", Count+" --comment", Count+" /*x*/",
@@ -118,7 +164,13 @@ internal static class AnalyticsTests
             catch (FormatException) { }
         }
         Console.WriteLine("PASS: form construction and restricted grammar");
-        Task.Run(() => Integration(args,Console.ReadLine())).GetAwaiter().GetResult();
+        try { Task.Run(() => Integration(args,Console.ReadLine())).GetAwaiter().GetResult(); }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.GetType().Name + " " + ex.Message);
+            Console.Error.WriteLine(ex.StackTrace);
+            Environment.ExitCode = 1;
+        }
     }
 
     static async Task TestSetup(NpgsqlConnection db)
@@ -140,12 +192,20 @@ internal static class AnalyticsTests
         catch (AnalyticsException ex) when (ex.Message.Contains("マスタ")) {}
         Check((bool)Sql(db,empty),"DDL not rolled back");
         Sql(db,"ALTER TABLE unavailable RENAME TO drug_code_map");
-        await Task.WhenAll(AnalyticsSetupService.EnsureAsync(m => true,token),
-                           AnalyticsSetupService.EnsureAsync(m => true,token));
+        await Task.WhenAll(AnalyticsSetupService.EnsureAsync(m => !m.Contains("全員"),token),
+                           AnalyticsSetupService.EnsureAsync(m => !m.Contains("全員"),token));
         const string salt = "SELECT salt FROM analytics.patient_salt";
         var before = Sql(db,salt);
-        Check(await AnalyticsSetupService.EnsureAsync(unexpected,token),"repeat");
         Check((bool)Sql(db,"SELECT has_database_privilege('oqs_analytics',current_database(),'TEMP')"),"PUBLIC changed");
+        await Deny("PUBLIC TEMP before confirmation");
+        Sql(db,"GRANT TEMP ON DATABASE postgres TO oqs_app");
+        const string otherDb = "SELECT has_database_privilege('oqs_analytics','template1','TEMP')";
+        var oldPrivilege = Sql(db,otherDb);
+        Check(await AnalyticsSetupService.EnsureAsync(m => m.Contains("全員"),token),"automatic revoke");
+        Check((bool)Sql(db,@"SELECT NOT has_database_privilege('oqs_analytics',current_database(),'TEMP')
+            AND has_database_privilege('oqs_app',current_database(),'TEMP')") &&
+            oldPrivilege.Equals(Sql(db,otherDb)),"TEMP scope");
+        Check(await AnalyticsSetupService.EnsureAsync(unexpected,token),"repeat");
         Sql(db,"COMMENT ON SCHEMA analytics IS 'OQSDrug Analytics v999'");
         try { await AnalyticsSetupService.EnsureAsync(unexpected,token); throw new Exception("downgrade"); }
         catch (AnalyticsException ex) when (ex.Message.Contains("競合")) {}
@@ -158,6 +218,46 @@ internal static class AnalyticsTests
         Check(before.Equals(Sql(db,salt)),"changed patient salt");
         Check((long)Sql(db,"SELECT count(*) FROM oqs_app_audit WHERE action='analytics.setup.install.ok'")==1,"setup race");
         Console.WriteLine("PASS: setup consent, role, conflict, rollback, concurrency, upgrade, repair and salt");
+    }
+
+    static async Task TestSearch(NpgsqlConnection db)
+    {
+        var categories=DrugCategory.Load();
+        var anti=Array.Find(categories,c=>c.Id=="antibacterial");
+        Sql(db,@"UPDATE drug_code_map SET yj_code='6131111A1000' WHERE drugc='a';
+            INSERT INTO drug_code_map VALUES ('c','6170000A1000',false),('d','6240000A1000',false);
+            INSERT INTO drug_history(ptidmain,metrmonth,drugc,drugn,ingren,prisorg,source,qua1,times,unit,metrdihcd,metrdihnm)
+            VALUES (3,'202603','c','除外薬',NULL,2,1,1,1,'g','0010000000','院外'),
+                   (4,'202603','d','別の薬','成分',2,1,3,5,'錠','0010000000','院外')");
+        Task<AnalyticsResult> Search(PresetQuery q) => AnalyticsQueryService.SearchAsync(q,100,5,CancellationToken.None);
+        foreach (GroupByDrug group in Enum.GetValues(typeof(GroupByDrug)))
+        {
+            var result = await Search(new PresetQuery { Category=anti, Group=group });
+            long sum=0;
+            foreach (DataRow row in result.Table.Rows) sum+=(long)row["薬歴件数"];
+            Check(sum==3,"group "+group);
+        }
+        var filter = new PresetQuery { Category=anti,Subcategory=anti.Children[2],Group=GroupByDrug.Ingredient,
+            Own=1,Source=1,Generic=2,Yj="613",Start="202603",End="202603",Hospital="院外",Medicine="成分",SplitUnits=true };
+        var table=(await Search(filter)).Table;
+        Check(table.Rows.Count==1 && (decimal)table.Rows[0]["処方数量"]==10.5m &&
+            (decimal)table.Rows[0]["後発割合(%)"]==100m && (string)table.Rows[0]["単位"]=="g","filter and quantity");
+        filter.Medicine="' OR true --";
+        Check((await Search(filter)).Table.Rows.Count==0,"literal search");
+        filter.Start="202604";
+        try { await Search(filter); throw new Exception("invalid period accepted"); }
+        catch (AnalyticsException ex) when(ex.Message.Contains("年月")) {}
+        var overlap=new DrugCategory { Prefixes=new[]{"61","613","6131111"} };
+        var row0=(await Search(new PresetQuery { Category=overlap, Group=GroupByDrug.Ingredient })).Table.Rows[0];
+        Check((long)row0["患者数"]==1 && (long)row0["薬歴件数"]==2,"overlap and distinct");
+        var byUnit = await Search(new PresetQuery {Category=anti,Subcategory=anti.Children[2],SplitUnits=true});
+        Check(byUnit.Table.Rows.Count==2,"mixed units");
+        var byMonth = await Search(new PresetQuery { Category=anti,Group=GroupByDrug.Month });
+        Check((decimal)byMonth.Table.Rows[0]["後発割合(%)"]==50m &&
+            (decimal)byMonth.Table.Rows[0]["構成比(%)"]==66.67m,"percentage");
+        Sql(db,@"DELETE FROM drug_history WHERE drugc IN ('c','d');
+            UPDATE drug_code_map SET yj_code='123456789012' WHERE drugc='a'");
+        Console.WriteLine("PASS: categories, all grouping modes, compound search, counts, quantities, percentages");
     }
 
     static async Task Integration(string[] args,string password)
@@ -192,8 +292,6 @@ internal static class AnalyticsTests
             await TestSetup(db);
             AppAuthentication.Service = new AuthenticationService(app);
             Sql(db,"GRANT oqs_analytics TO oqs_app WITH INHERIT FALSE, SET TRUE");
-            await Deny("PUBLIC TEMP");
-            Sql(db,"REVOKE TEMP ON DATABASE postgres FROM PUBLIC");
             AppAuthentication.Service = new AuthenticationService(cs);
             await Deny("other superuser");
             AppAuthentication.Service = new AuthenticationService(postgres);
@@ -208,7 +306,10 @@ internal static class AnalyticsTests
             Console.WriteLine("PASS: postgres compatibility and role restrictions");
             AppAuthentication.Service = new AuthenticationService(app);
             await Run("");
+            AppAuthentication.Current.Administrator=false;
             TestForm();
+            AppAuthentication.Current.Administrator=true;
+            await TestSearch(db);
             Sql(db,"GRANT SELECT(ptname) ON drug_history TO PUBLIC");
             await Deny("PUBLIC patient column");
             Sql(db,"REVOKE SELECT(ptname) ON drug_history FROM PUBLIC");

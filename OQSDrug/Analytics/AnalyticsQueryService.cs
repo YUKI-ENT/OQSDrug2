@@ -33,19 +33,30 @@ namespace OQSDrug.Analytics
         }
 
         internal static Task<AnalyticsResult> RunAsync(string input, int rows, int seconds, CancellationToken token)
+            => ExecuteAsync(input,null,rows,seconds,token);
+
+        internal static Task<AnalyticsResult> SearchAsync(PresetQuery query, int rows, int seconds, CancellationToken token)
+            => ExecuteAsync("",query ?? throw new ArgumentNullException(nameof(query)),rows,seconds,token);
+
+        private static string Fingerprint(string sql)
+        {
+            using (var hash = SHA256.Create())
+                return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(sql))).Replace("-", "");
+        }
+
+        private static Task<AnalyticsResult> ExecuteAsync(string input, PresetQuery preset, int rows, int seconds, CancellationToken token)
         {
             return Task.Run(async () =>
             {
                 if (rows < 1 || rows > 10000 || seconds < 1 || seconds > 30)
                     throw new AnalyticsException("取得行数または制限時間が範囲外です。");
-                string id;
-                using (var hash = SHA256.Create())
-                    id = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(input))).Replace("-", "");
+                bool requiresAdmin = input.Length != 0;
+                string id = requiresAdmin ? Fingerprint(input) : preset?.Group.ToString() ?? "";
                 var service = AppAuthentication.Service;
                 var user = AppAuthentication.Current;
                 var watch = Stopwatch.StartNew();
-                var action = input.Length == 0 ? "analytics.check" : "analytics.sql";
-                service.Audit(user, action, id, true);
+                var action = preset != null ? "analytics.search" : requiresAdmin ? "analytics.sql" : "analytics.check";
+                service.Audit(user, action, id, requiresAdmin);
                 var state = "failed";
                 var result = new AnalyticsResult { QueryId = id };
                 try
@@ -71,6 +82,12 @@ namespace OQSDrug.Analytics
                             cmd.CommandText = Verification();
                             var error = await cmd.ExecuteScalarAsync(timeout.Token) as string;
                             if (error != "") throw new AnalyticsException(error ?? "権限を確認できません。");
+                            if (preset != null)
+                            {
+                                sql = preset.Build(cmd);
+                                id += " " + Fingerprint(sql);
+                                result.QueryId = id;
+                            }
                             if (sql != null)
                             {
                                 cmd.CommandText = "SELECT * FROM (" + sql + ") AS result LIMIT " + (rows + 1);
@@ -103,7 +120,7 @@ namespace OQSDrug.Analytics
                 {
                     result.Milliseconds = watch.ElapsedMilliseconds;
                     service.Audit(user, action + "." + state,
-                        $"{id} ms={result.Milliseconds} rows={result.Table.Rows.Count}", true);
+                        $"{id} ms={result.Milliseconds} rows={result.Table.Rows.Count}", requiresAdmin);
                 }
             }, token);
         }
