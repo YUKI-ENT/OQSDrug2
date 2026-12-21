@@ -12,53 +12,75 @@ namespace OQSDrug.Properties {
     
     
     [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute()]
-    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.VisualStudio.Editors.SettingsDesigner.SettingsSingleFileGenerator", "18.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.VisualStudio.Editors.SettingsDesigner.SettingsSingleFileGenerator", "18.11.0.0")]
     internal sealed partial class Settings : global::System.Configuration.ApplicationSettingsBase {
         
         private static Settings defaultInstance = ((Settings)(global::System.Configuration.ApplicationSettingsBase.Synchronized(new Settings())));
-
-        [global::System.Configuration.UserScopedSettingAttribute()]
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("True")]
-        public bool ImportNotificationEnabled {
-            get { return ((bool)(this["ImportNotificationEnabled"])); }
-            set { this["ImportNotificationEnabled"] = value; }
-        }
-
-        [global::System.Configuration.UserScopedSettingAttribute()]
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("False")]
-        public bool DynamicsUseCom {
-            get { return ((bool)(this["DynamicsUseCom"])); }
-            set { this["DynamicsUseCom"] = value; }
-        }
-
-        [global::System.Configuration.UserScopedSettingAttribute()]
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("True")]
-        public bool StopOnAccessProcess {
-            get { return ((bool)(this["StopOnAccessProcess"])); }
-            set { this["StopOnAccessProcess"] = value; }
-        }
         
-        [global::System.Configuration.UserScopedSettingAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("False")]
-        public bool InteractionErrorPopupEnabled {
-            get { return ((bool)(this["InteractionErrorPopupEnabled"])); }
-            set { this["InteractionErrorPopupEnabled"] = value; }
-        }
-
         public static Settings Default {
             get {
                 return defaultInstance;
             }
         }
-
+        
         [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool InteractionErrorPopupEnabled {
+            get {
+                return ((bool)(this["InteractionErrorPopupEnabled"]));
+            }
+            set {
+                this["InteractionErrorPopupEnabled"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool ImportNotificationEnabled {
+            get {
+                return ((bool)(this["ImportNotificationEnabled"]));
+            }
+            set {
+                this["ImportNotificationEnabled"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("False")]
         public bool InteractionCheckEnabled {
-            get { return ((bool)(this["InteractionCheckEnabled"])); }
-            set { this["InteractionCheckEnabled"] = value; }
+            get {
+                return ((bool)(this["InteractionCheckEnabled"]));
+            }
+            set {
+                this["InteractionCheckEnabled"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool DynamicsUseCom {
+            get {
+                return ((bool)(this["DynamicsUseCom"]));
+            }
+            set {
+                this["DynamicsUseCom"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool StopOnAccessProcess {
+            get {
+                return ((bool)(this["StopOnAccessProcess"]));
+            }
+            set {
+                this["StopOnAccessProcess"] = value;
+            }
         }
         
         [global::System.Configuration.UserScopedSettingAttribute()]
@@ -516,6 +538,7 @@ namespace OQSDrug.Properties {
                 this["PGTlsCA"] = value;
             }
         }
+        
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("192.168.0.1")]
@@ -623,7 +646,7 @@ namespace OQSDrug.Properties {
                 this["LLMuseHttps"] = value;
             }
         }
-
+        
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("11434")]
@@ -659,7 +682,7 @@ namespace OQSDrug.Properties {
                 this["LLMtimeout"] = value;
             }
         }
-
+        
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("")]
@@ -719,13 +742,17 @@ namespace OQSDrug.Properties {
                 this["AutoPGDump"] = value;
             }
         }
-
+        
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
         public bool PGDumpIncludeMasters {
-            get { return (bool)this["PGDumpIncludeMasters"]; }
-            set { this["PGDumpIncludeMasters"] = value; }
+            get {
+                return ((bool)(this["PGDumpIncludeMasters"]));
+            }
+            set {
+                this["PGDumpIncludeMasters"] = value;
+            }
         }
         
         [global::System.Configuration.UserScopedSettingAttribute()]
@@ -1039,7 +1066,7 @@ namespace OQSDrug.Properties {
                 this["YZRequeryHours"] = value;
             }
         }
-
+        
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("眼圧 OR 緑内障\r\n前立腺 OR 尿閉\r\n腎機能 OR 腎障害\r\n肝機能 OR 肝障害\r\n妊婦 OR 妊娠\r\n授乳婦 OR 授乳\r\nQT OR Torsade")]

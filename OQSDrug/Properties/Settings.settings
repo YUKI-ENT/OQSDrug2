@@ -129,7 +129,7 @@
       <Value Profile="(Default)">True</Value>
     </Setting>
     <Setting Name="PGTlsCA" Type="System.String" Scope="User">
-      <Value Profile="(Default)"></Value>
+      <Value Profile="(Default)" />
     </Setting>
     <Setting Name="PGaddress" Type="System.String" Scope="User">
       <Value Profile="(Default)">192.168.0.1</Value>
@@ -183,7 +183,7 @@
       <Value Profile="(Default)">False</Value>
     </Setting>
     <Setting Name="PGDumpIncludeMasters" Type="System.Boolean" Scope="User">
-      <Value Profile="(Default)">True</Value>
+      <Value Profile="(Default)">False</Value>
     </Setting>
     <Setting Name="YZspan" Type="System.Int32" Scope="User">
       <Value Profile="(Default)">6</Value>

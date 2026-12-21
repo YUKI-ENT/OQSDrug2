@@ -32,8 +32,35 @@ namespace OQSDrug
 
         public Form2(Form1 parentForm)
         {
-            AppAuthentication.Service.Audit(AppAuthentication.Current, "settings.enter", admin: true);
+            AppAuthentication.CheckAccess("settings.enter", admin: true);
             InitializeComponent();
+            if (Properties.Settings.Default.DBtype == "pg")
+            {
+                var policy = new System.Windows.Forms.CheckBox { Text = "職員ログインを使用する", AutoSize = true,
+                    Location = new Point(150, 62), AutoCheck = false };
+                groupBox1.Controls.Add(policy);
+                var service = AppAuthentication.ConfiguredService();
+                policy.Checked = service.RequiresLogin();
+                policy.Click += (s,e) =>
+                {
+                    try
+                    {
+                        bool enable = !policy.Checked;
+                        if (!enable && AppAuthentication.Current?.Administrator != true)
+                            throw new InvalidOperationException("解除には管理者ログインが必要です。");
+                        using (var login = new AuthenticationLoginForm(service))
+                        {
+                            if (login.ShowDialog(this) != DialogResult.OK) return;
+                            if (!enable && login.VerifiedUser.Id != AppAuthentication.Current.Id)
+                                throw new InvalidOperationException("ログイン中の管理者で確認してください。");
+                            service.SetLoginRequired(login.VerifiedUser,enable);
+                        }
+                        MessageBox.Show(this,"職員ログインの設定を変更しました。再起動してください。");
+                        Application.Exit();
+                    }
+                    catch (Exception) { MessageBox.Show(this,"設定を変更できません。接続と管理者権限を確認してください。"); }
+                };
+            }
             checkBoxImportNotification = new System.Windows.Forms.CheckBox
             {
                 Name = "checkBoxImportNotification", Text = "取込完了時にWindowsの通知を表示する",
@@ -694,10 +721,12 @@ namespace OQSDrug
         {
             if (!SaveSettings()) return;
 
-            using (var uploadForm = new FormPGupload())
+            try
             {
-                uploadForm.ShowDialog(this);  // 親フォームを this に指定（任意）
+                using (var uploadForm = new FormPGupload()) uploadForm.ShowDialog(this);
             }
+            catch (InvalidOperationException ex) { MessageBox.Show(this,ex.Message); }
+            catch (Exception) { MessageBox.Show(this,"PostgreSQLの接続・認証設定を確認できません。"); }
 
         }
 

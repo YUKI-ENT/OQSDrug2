@@ -51,6 +51,9 @@ namespace OQSDrug
                     must_change_password boolean NOT NULL DEFAULT false,
                     stamp varchar(32) NOT NULL);
                     ALTER TABLE public.oqs_app_users ADD COLUMN IF NOT EXISTS backup_secret text;
+                    CREATE TABLE IF NOT EXISTS public.oqs_auth_policy(singleton boolean PRIMARY KEY CHECK(singleton), required boolean NOT NULL);
+                    INSERT INTO public.oqs_auth_policy SELECT true, EXISTS(SELECT 1 FROM public.oqs_app_users)
+                        ON CONFLICT(singleton) DO NOTHING;
                     CREATE TABLE IF NOT EXISTS public.oqs_backup_config(singleton boolean PRIMARY KEY CHECK(singleton),public_key text NOT NULL);
                     CREATE TABLE IF NOT EXISTS public.oqs_app_audit (
                     id bigserial PRIMARY KEY, occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -64,6 +67,25 @@ namespace OQSDrug
                     DROP TRIGGER IF EXISTS oqs_app_audit_immutable ON public.oqs_app_audit;
                     CREATE TRIGGER oqs_app_audit_immutable BEFORE UPDATE OR DELETE OR TRUNCATE
                     ON public.oqs_app_audit FOR EACH STATEMENT EXECUTE FUNCTION public.oqs_app_audit_immutable();");
+                t.Commit();
+            }
+        }
+        internal bool RequiresLogin()
+        {
+            using (var c = Open())
+            using (var cmd = Command(c,null,"SELECT required FROM public.oqs_auth_policy WHERE singleton"))
+                return (bool)cmd.ExecuteScalar();
+        }
+
+        internal void SetLoginRequired(AppUser administrator, bool required)
+        {
+            using (var c = Open()) using (var t = c.BeginTransaction())
+            {
+                Lock(c,t);
+                ValidateSession(c,t,administrator,true);
+                Execute(c,t,"UPDATE public.oqs_auth_policy SET required=@required WHERE singleton", "required",required);
+                Execute(c,t,"UPDATE public.oqs_app_users SET stamp=md5(stamp || random()::text)");
+                Write(c,t,administrator.Id,required ? "authentication.enable" : "authentication.disable","","success",administrator.Method);
                 t.Commit();
             }
         }
@@ -317,8 +339,38 @@ namespace OQSDrug
     {
         internal static AuthenticationService Service;
         internal static AppUser Current;
+        internal static AuthenticationService ConfiguredService()
+        {
+            var settings = Properties.Settings.Default;
+            return new AuthenticationService(new NpgsqlConnectionStringBuilder { Host=settings.PGaddress, Port=settings.PGport,
+                Username=settings.PGuser, Password=CommonFunctions.decodePassword(settings.PGpass),
+                Database=CommonFunctions.PGdatabaseName, Timeout=5 }.ConnectionString);
+        }
+
+        internal static void CheckAccess(string action, string target = "", bool admin = false)
+        {
+            if (Current != null) { Service.Audit(Current,action,target,admin); return; }
+            bool pgMaintenance = action.StartsWith("database.",StringComparison.Ordinal) || action == "backup.settings";
+            if (Properties.Settings.Default.DBtype != "pg" && !pgMaintenance) return;
+            var service = ConfiguredService();
+            try
+            {
+                if (service.RequiresLogin()) throw new InvalidOperationException("職員認証が有効です。再起動してログインしてください。");
+            }
+            catch (PostgresException ex) when (ex.SqlState == "42P01" && action == "database.maintenance.open")
+            {
+                // A DB selected during MDB migration may predate the authentication schema.
+                service.Initialize();
+                if (service.RequiresLogin()) throw new InvalidOperationException("職員認証が有効です。再起動してログインしてください。");
+            }
+            catch (PostgresException ex) when (ex.SqlState == "3D000" &&
+                (action == "database.maintenance.open" || action == "database.recreate" || action == "database.migrate"))
+            {
+                // Initial setup may create the target database before it has a policy.
+            }
+        }
         internal static Task RecordAsync(string action, long patientId = 0) => Task.Run(() =>
-            Service.Audit(Current, action, patientId > 0 ? patientId.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""));
+            CheckAccess(action, patientId > 0 ? patientId.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""));
         internal static async Task<bool> TryRecordAsync(System.Windows.Forms.IWin32Window owner, string action, long patientId = 0)
         {
             try { await RecordAsync(action, patientId); return true; }
@@ -331,7 +383,7 @@ namespace OQSDrug
         }
         internal static bool TryAuthorize(System.Windows.Forms.IWin32Window owner, string action, bool admin = false)
         {
-            try { Service.Audit(Current, action, admin: admin); return true; }
+            try { CheckAccess(action, admin: admin); return true; }
             catch (Exception)
             {
                 System.Windows.Forms.MessageBox.Show(owner, "認証・権限の確認または監査ログの保存に失敗したため、操作を中止しました。", "認証", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
@@ -340,7 +392,7 @@ namespace OQSDrug
         }
         internal static bool TryAuthorizePatient(System.Windows.Forms.IWin32Window owner, string action, long patientId)
         {
-            try { Service.Audit(Current, action, patientId > 0 ? patientId.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""); return true; }
+            try { CheckAccess(action, patientId > 0 ? patientId.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""); return true; }
             catch (Exception)
             {
                 System.Windows.Forms.MessageBox.Show(owner, "認証確認・監査ログ保存に失敗したため操作を中止しました。"); return false;

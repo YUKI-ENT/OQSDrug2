@@ -35,6 +35,10 @@ namespace OQSDrug
         private int _xmlViewerSearchHitCount;
         private int _xmlViewerSearchHitIndex = -1;
         private string _pendingXmlAnchor;
+        private string _xmlPageHtml;
+        private string _xmlPageMarker;
+        private System.Windows.Forms.Timer _xmlPageTimer;
+        private int _xmlPageAttempts;
 
         private sealed class XmlViewerSection
         {
@@ -206,6 +210,10 @@ namespace OQSDrug
                 ScriptErrorsSuppressed = true,
                 WebBrowserShortcutsEnabled = true
             };
+            _xmlPageTimer = new System.Windows.Forms.Timer(components);
+            _xmlPageTimer.Tick += delegate { LoadPendingXmlPage(); };
+            _xmlDocumentBrowser.VisibleChanged += delegate { ScheduleXmlPage(); };
+            _xmlDocumentBrowser.HandleCreated += delegate { ScheduleXmlPage(); };
             _xmlDocumentBrowser.DocumentCompleted += XmlDocumentBrowser_DocumentCompleted;
             documentSplit.Panel2.Controls.Add(_xmlDocumentBrowser);
             renderedRoot.Controls.Add(documentSplit, 0, 2);
@@ -304,7 +312,7 @@ namespace OQSDrug
                 _xmlSearchStatus.Text = string.Empty;
             ClearAutomaticXmlSearchMatches();
             if (_xmlDocumentBrowser != null)
-                _xmlDocumentBrowser.DocumentText = BuildViewerMessageHtml(message, false);
+                SetXmlPage(BuildViewerMessageHtml(message, false));
         }
 
         private void DisplayXmlDocument(string xmlText, DateTime? updatedAt)
@@ -336,15 +344,16 @@ namespace OQSDrug
                 _xmlViewerBrandNames = BuildApprovalBrandNameMap(_xmlViewerDocument);
                 _xmlViewerUpdatedAt = updatedAt;
                 _xmlViewerSections = BuildXmlViewerSections(_xmlViewerDocument);
-                PopulateXmlSectionList();
                 UpdateAutomaticXmlSearchMatches();
+                _pendingXmlAnchor = null;
                 RenderCurrentXmlDocument();
+                PopulateXmlSectionList();
             }
             catch (Exception ex)
             {
-                _xmlDocumentBrowser.DocumentText = BuildViewerMessageHtml(
+                SetXmlPage(BuildViewerMessageHtml(
                     "XMLを解析できませんでした。\r\n" + ex.Message,
-                    true);
+                    true));
             }
         }
 
@@ -415,12 +424,12 @@ namespace OQSDrug
                 ? null
                 : new XmlSearchRenderState { Keywords = ParseXmlSearchKeywords(_xmlViewerSearchKeyword) };
 
-            _xmlDocumentBrowser.DocumentText = BuildRenderedDocumentHtml(
+            SetXmlPage(BuildRenderedDocumentHtml(
                 _xmlViewerDocument,
                 _xmlViewerBrandNames,
                 _xmlViewerUpdatedAt.Value,
                 _xmlViewerSections,
-                searchState);
+                searchState));
 
             _xmlViewerSearchHitCount = searchState == null ? 0 : searchState.HitCount;
             if (_xmlViewerSearchHitCount == 0)
@@ -589,31 +598,72 @@ namespace OQSDrug
             if (section != null) ScrollToXmlAnchor(section.Anchor);
         }
 
+        private void SetXmlPage(string html)
+        {
+            // A late about:blank completion can belong to a previous DocumentText assignment.
+            _xmlPageMarker = "xml-page-" + Guid.NewGuid().ToString("N");
+            _xmlPageHtml = html.Replace("<body>", "<body id='" + _xmlPageMarker + "'>");
+            ScheduleXmlPage();
+        }
+
+        private void ScheduleXmlPage()
+        {
+            _xmlPageTimer.Stop();
+            _xmlPageAttempts = 0;
+            if (_xmlPageHtml == null || !_xmlDocumentBrowser.Visible || !_xmlDocumentBrowser.IsHandleCreated)
+                return;
+
+            // Let the tab selection and ActiveX handle creation finish on the UI thread.
+            _xmlPageTimer.Interval = 1;
+            _xmlPageTimer.Start();
+        }
+
+        private bool IsCurrentXmlPage()
+        {
+            return _xmlPageMarker != null && _xmlDocumentBrowser.Document?.Body?.Id == _xmlPageMarker;
+        }
+
+        private void LoadPendingXmlPage()
+        {
+            _xmlPageTimer.Stop();
+            if (!_xmlDocumentBrowser.Visible || !_xmlDocumentBrowser.IsHandleCreated) return;
+            if (IsCurrentXmlPage())
+            {
+                ApplyPendingXmlAnchor();
+                return;
+            }
+
+            // Verify the actual DOM even if the initial navigation never reports completion.
+            if (++_xmlPageAttempts <= 3)
+            {
+                _xmlPageTimer.Interval = 1500 * _xmlPageAttempts;
+                _xmlPageTimer.Start();
+                _xmlDocumentBrowser.DocumentText = _xmlPageHtml;
+            }
+        }
+
         private void XmlDocumentBrowser_DocumentCompleted(object sender, WebBrowserDocumentCompletedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(_pendingXmlAnchor))
-            {
-                string anchor = _pendingXmlAnchor;
-                _pendingXmlAnchor = null;
-                ScrollToXmlAnchor(anchor);
-            }
+            if (!IsCurrentXmlPage()) return;
+            _xmlPageTimer.Stop();
+            ApplyPendingXmlAnchor();
         }
 
         private void ScrollToXmlAnchor(string anchor)
         {
-            if (string.IsNullOrEmpty(anchor) || _xmlDocumentBrowser.Document == null)
-            {
-                _pendingXmlAnchor = anchor;
-                return;
-            }
+            _pendingXmlAnchor = anchor;
+            if (IsCurrentXmlPage())
+                ApplyPendingXmlAnchor();
+            else if (!_xmlPageTimer.Enabled)
+                ScheduleXmlPage();
+        }
 
-            HtmlElement element = _xmlDocumentBrowser.Document.GetElementById(anchor);
-            if (element == null)
-            {
-                _pendingXmlAnchor = anchor;
-                return;
-            }
-
+        private void ApplyPendingXmlAnchor()
+        {
+            if (string.IsNullOrEmpty(_pendingXmlAnchor)) return;
+            HtmlElement element = _xmlDocumentBrowser.Document.GetElementById(_pendingXmlAnchor);
+            if (element == null) return;
+            _pendingXmlAnchor = null;
             element.ScrollIntoView(true);
             _xmlDocumentBrowser.Focus();
         }

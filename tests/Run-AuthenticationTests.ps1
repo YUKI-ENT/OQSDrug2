@@ -8,7 +8,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 $output = Join-Path $repo 'OQSDrug/bin/x86/Debug'
 $compiler = Join-Path (Split-Path $msbuild) 'Roslyn/csc.exe'
 $netstandard = 'C:/Program Files (x86)/Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8/Facades/netstandard.dll'
-& $compiler /nologo /target:exe /platform:x86 /r:System.Data.dll /r:System.Windows.Forms.dll "/r:$netstandard" "/r:$output/Npgsql.dll" "/out:$output/AuthenticationTests.exe" "$repo/OQSDrug/AuthenticationCrypto.cs" "$repo/OQSDrug/AuthenticationService.cs" "$PSScriptRoot/AuthenticationTests.cs"
+& $compiler /nologo /target:exe /platform:x86 /r:System.Data.dll /r:System.Windows.Forms.dll /r:System.Configuration.dll "/r:$netstandard" "/r:$output/Npgsql.dll" "/out:$output/AuthenticationTests.exe" "$repo/OQSDrug/Properties/Settings.Designer.cs" "$repo/OQSDrug/AuthenticationCrypto.cs" "$repo/OQSDrug/AuthenticationService.cs" "$PSScriptRoot/AuthenticationTests.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
 Copy-Item -LiteralPath "$output/OQSDrug.exe.config" -Destination "$output/AuthenticationTests.exe.config"
 $cluster = Join-Path ([System.IO.Path]::GetTempPath()) ('oqs-auth-tests-' + [guid]::NewGuid().ToString('N'))

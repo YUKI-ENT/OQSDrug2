@@ -960,13 +960,13 @@ namespace OQSDrug
                     if (targetId == 0 || ptId == targetId)
                     {
                         string consentDateLog;
-                        if (!IsConsentDateAfterNow(DouiRow, douiDateCandidates, douiConsentDateCandidates, ptId, ptName, CategoryName, out consentDateLog))
+                        if (!IsConsentDateAfterNow(DouiRow, douiDateCandidates, douiConsentDateCandidates, ptId, CategoryName, out consentDateLog))
                         {
-                            AddLogAsync($"{ptId}:{ptName}さんの同意有効期限が切れているのでスキップします");
+                            AddLogAsync($"カルテNo {ptId}の同意有効期限が切れているのでスキップします");
                         }
                         else if (ptId == 0)
                         {
-                            AddLogAsync($"{ptName}さんのカルテ番号の取得ができなかったため処理をスキップします");
+                            AddLogAsync("カルテ番号の取得ができなかったため処理をスキップします");
                         }
                         else
                         {
@@ -1072,7 +1072,7 @@ namespace OQSDrug
                                 }
                                 catch (Exception ex)
                                 {
-                                    AddLogAsync($"Makereqでエラー：{ex}");
+                                    AddLogAsync($"Makereqでエラー：{ex.GetType().Name}");
                                 }
                                 finally
                                 {
@@ -1086,7 +1086,7 @@ namespace OQSDrug
             }
             catch (Exception ex)
             {
-                AddLogAsync($"Error occurred in MakeReq: {ex.Message}");
+                AddLogAsync($"Error occurred in MakeReq: {ex.GetType().Name}");
             }
         }
 
@@ -1136,7 +1136,7 @@ namespace OQSDrug
                 }
                 else
                 {
-                    AddLogAsync($"ダイナミクスの読み込みエラー: {ex.Message}\n{ex.StackTrace}");
+                    AddLogAsync($"ダイナミクスの読み込みエラー: {ex.GetType().Name}");
                 }
                 return null;
             }
@@ -2333,7 +2333,6 @@ namespace OQSDrug
             IEnumerable<string> expirationColumnNames,
             IEnumerable<string> consentDateColumnNames,
             long ptId,
-            string ptName,
             string categoryName,
             out string consentDateLog)
         {
@@ -2341,7 +2340,7 @@ namespace OQSDrug
 
             if (row == null)
             {
-                _ = AddLogAsync($"[MakeReq] {categoryName} {ptId}:{ptName} の同意有効期限行が取得できません。");
+                _ = AddLogAsync($"[MakeReq] {categoryName} カルテNo {ptId} の同意有効期限行が取得できません。");
                 return false;
             }
 
@@ -2363,7 +2362,7 @@ namespace OQSDrug
                     return targetDate > DateTime.Now;
                 }
 
-                _ = AddLogAsync($"Invalid date string: {FormatLogValue(value)} ({categoryName} {ptId}:{ptName}, column={columnName})");
+                _ = AddLogAsync($"有効期限の形式が不正です ({categoryName} カルテNo {ptId}, column={columnName})");
             }
 
             var consentDateColumns = consentDateColumnNames
@@ -2382,16 +2381,14 @@ namespace OQSDrug
                 if (TryParseConsentDate(value, out DateTime consentDate))
                 {
                     DateTime fallbackExpiration = consentDate.AddHours(24);
-                    consentDateLog = $"[MakeReq] {categoryName} {ptId}:{ptName} は{columnName}={FormatLogValue(value)} から24時間有効として判定します。期限={fallbackExpiration:yyyyMMddHHmmss}";
+                    consentDateLog = $"[MakeReq] {categoryName} カルテNo {ptId} は{columnName}から24時間有効として判定します。";
                     return fallbackExpiration > DateTime.Now;
                 }
 
-                _ = AddLogAsync($"Invalid consent date string: {FormatLogValue(value)} ({categoryName} {ptId}:{ptName}, column={columnName})");
+                _ = AddLogAsync($"同意日時の形式が不正です ({categoryName} カルテNo {ptId}, column={columnName})");
             }
 
-            string expirationLog = BuildColumnValueLog(row, expirationColumns.Count > 0 ? expirationColumns : expirationColumnNames);
-            string consentLog = BuildColumnValueLog(row, consentDateColumns.Count > 0 ? consentDateColumns : consentDateColumnNames);
-            _ = AddLogAsync($"[MakeReq] {categoryName} {ptId}:{ptName} の同意日時/有効期限が判定できません。期限列={expirationLog} 同意日時列={consentLog}");
+            _ = AddLogAsync($"[MakeReq] {categoryName} カルテNo {ptId} の同意日時/有効期限が判定できません。");
             return false;
         }
 
@@ -2441,47 +2438,6 @@ namespace OQSDrug
                 || DateTime.TryParse(dateString, CultureInfo.InvariantCulture, DateTimeStyles.None, out targetDate);
         }
 
-        private string BuildColumnValueLog(DataRow row, IEnumerable<string> columnNames)
-        {
-            if (row == null || columnNames == null)
-            {
-                return "(none)";
-            }
-
-            var parts = columnNames
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Distinct()
-                .Select(name =>
-                {
-                    if (!row.Table.Columns.Contains(name))
-                    {
-                        return $"{name}=(列なし)";
-                    }
-
-                    object value = row[name];
-                    return $"{name}={FormatLogValue(value)}";
-                })
-                .ToList();
-
-            return parts.Count > 0 ? string.Join(", ", parts) : "(none)";
-        }
-
-        private string FormatLogValue(object value)
-        {
-            if (value == null || value == DBNull.Value)
-            {
-                return "(空)";
-            }
-
-            string text = value.ToString();
-            if (string.IsNullOrEmpty(text))
-            {
-                return "(空)";
-            }
-
-            return $"'{text.Replace("\r", "\\r").Replace("\n", "\\n")}'";
-        }
-
         private bool IsDateStringAfterNow(string dateString)
         {
             if (TryParseConsentDate(dateString, out DateTime targetDate))
@@ -2489,7 +2445,7 @@ namespace OQSDrug
                 return targetDate > DateTime.Now;
             }
 
-            _ = AddLogAsync($"Invalid date string: {dateString}");
+            _ = AddLogAsync("日付の形式が不正です");
             return false;
         }
                 
@@ -3881,8 +3837,6 @@ namespace OQSDrug
 
                             long PtID = Convert.ToInt64(record["PtID"]);
                             int Category = record["category"] != DBNull.Value ? Convert.ToInt32(record["category"]) : 0;
-                            string PtName = Convert.ToString(record["PtName"]) ?? "";
-                            //string PtName = (string)record["PtName"];
                             object resultId = record["ID"];
                             string reqFilePath = Convert.ToString(record["reqFile"]) ?? "";
                             //string reqFilePath = (string)record["reqFile"];
@@ -3903,7 +3857,7 @@ namespace OQSDrug
                                     switch (extension)
                                     {
                                         case ".xml":
-                                            AddLogAsync($"{PtID}:{PtName}resフォルダにxmlファイルが見つかりました: {resFileName}");
+                                            AddLogAsync($"カルテNo {PtID} のresフォルダにxmlファイルが見つかりました: {resFileName}");
                                             bool handledXmlForRsb = false;
                                             try
                                             {
@@ -3998,7 +3952,7 @@ namespace OQSDrug
                                             catch (Exception ex)
                                             {
                                                 messageContent = "XMLファイルの読み込みに失敗しました";
-                                                AddLogAsync($"{resFileName}のXML読み込みに失敗しました: {ex.Message}");
+                                                AddLogAsync($"{resFileName}のXML読み込みに失敗しました: {ex.GetType().Name}");
                                             }
 
                                             if (!Properties.Settings.Default.KeepXml)
@@ -4116,7 +4070,7 @@ namespace OQSDrug
             }
             catch (Exception ex)
             {
-                AddLogAsync($"ProcessResAsync処理中にエラーが発生しました: {ex.Message}");
+                AddLogAsync($"ProcessResAsync処理中にエラーが発生しました: {ex.GetType().Name}");
                 CommonFunctions.DataDbLock = false;
                 return false;
             }
@@ -4179,37 +4133,11 @@ namespace OQSDrug
                     || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
                     throw new InvalidOperationException("URLはhttp://またはhttps://で指定してください。");
 
-                await AddLogAsync("RSBase xml reload: HTTP GET開始 設定URL=" + url
-                    + " 送信URL=" + url + "（WinHTTP・クエリの自動エンコード無効）").ConfigureAwait(false);
+                await AddLogAsync("RSBase xml reload: HTTP GET開始").ConfigureAwait(false);
                 // Keep this request independent of the browser so it cannot interrupt clinical work.
                 using (var response = await RsbXmlReloadHttp.GetAsync(url).ConfigureAwait(false))
                 {
-                    string finalUrl = (string)response.RequestMessage.Properties[RsbXmlReloadHttp.FinalUrlProperty];
-                    string contentType = response.Content?.Headers.ContentType?.ToString() ?? "(指定なし)";
-                    await AddLogAsync($"RSBase xml reload: HTTP応答={(int)response.StatusCode} {response.ReasonPhrase}"
-                        + $" 経過={elapsed.Elapsed.TotalMilliseconds:F0}ms 最終URL={finalUrl} Content-Type={contentType}").ConfigureAwait(false);
-                    // These headers can explain a browser-only follow-up. Do not execute it automatically.
-                    foreach (string header in new[] { "Location", "Refresh" })
-                    {
-                        if (response.Headers.TryGetValues(header, out var values))
-                            await AddLogAsync("RSBase xml reload: " + header + "=" + string.Join("; ", values), fileOnly: true).ConfigureAwait(false);
-                    }
-
-                    byte[] bytes = response.Content == null ? new byte[0]
-                        : await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                    string body = DecodeRsbXmlReloadResponse(bytes, response.Content?.Headers.ContentType?.CharSet, out string encodingName);
-                    const int maxLoggedChars = 16384;
-                    int loggedChars = Math.Min(body.Length, maxLoggedChars);
-                    await AddLogAsync($"RSBase xml reload: 応答本文={bytes.Length}bytes encoding={encodingName}"
-                        + $" ログ記録={loggedChars}/{body.Length}文字（本文はログファイルのみ）").ConfigureAwait(false);
-                    for (int offset = 0; offset < loggedChars; offset += 1000)
-                    {
-                        string part = body.Substring(offset, Math.Min(1000, loggedChars - offset));
-                        await AddLogAsync($"RSBase xml reload: 応答本文[{offset + 1}-{offset + part.Length}] {part}", fileOnly: true).ConfigureAwait(false);
-                    }
-                    if (body.Length > maxLoggedChars)
-                        await AddLogAsync("RSBase xml reload: 応答本文は先頭16384文字で省略しました。", fileOnly: true).ConfigureAwait(false);
-
+                    await AddLogAsync($"RSBase xml reload: HTTP応答={(int)response.StatusCode} 経過={elapsed.Elapsed.TotalMilliseconds:F0}ms").ConfigureAwait(false);
                     response.EnsureSuccessStatusCode();
                     await AddLogAsync("RSBase xml reload: HTTP通信完了（RSBaseの取込成功を示すものではありません）。").ConfigureAwait(false);
                 }
@@ -4220,41 +4148,7 @@ namespace OQSDrug
             }
             catch (Exception ex)
             {
-                await AddLogAsync($"RSBase xml reload: HTTP呼び出しに失敗しました。経過={elapsed.Elapsed.TotalMilliseconds:F0}ms {ex.GetType().Name}: {ex.Message}").ConfigureAwait(false);
-            }
-        }
-
-        private static string DecodeRsbXmlReloadResponse(byte[] bytes, string charset, out string encodingName)
-        {
-            // Older CGI pages may declare Shift_JIS only in HTML, or omit the charset entirely.
-            if (string.IsNullOrWhiteSpace(charset))
-            {
-                string head = Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 4096));
-                var match = Regex.Match(head, @"charset\s*=\s*['""\s]*([a-zA-Z0-9_-]+)", RegexOptions.IgnoreCase);
-                if (match.Success) charset = match.Groups[1].Value;
-            }
-
-            Encoding encoding = null;
-            if (!string.IsNullOrWhiteSpace(charset))
-            {
-                try { encoding = Encoding.GetEncoding(charset.Trim().Trim('\'', '"')); }
-                catch (ArgumentException) { /* Fall back when the CGI declares an unknown charset. */ }
-            }
-            if (encoding == null)
-            {
-                try
-                {
-                    new UTF8Encoding(false, true).GetString(bytes);
-                    encoding = Encoding.UTF8;
-                }
-                catch (DecoderFallbackException) { encoding = Encoding.GetEncoding("Shift_JIS"); }
-            }
-            using (var stream = new MemoryStream(bytes))
-            using (var reader = new StreamReader(stream, encoding, detectEncodingFromByteOrderMarks: true))
-            {
-                string body = reader.ReadToEnd();
-                encodingName = reader.CurrentEncoding.WebName;
-                return body;
+                await AddLogAsync($"RSBase xml reload: HTTP呼び出しに失敗しました。経過={elapsed.Elapsed.TotalMilliseconds:F0}ms {ex.GetType().Name}").ConfigureAwait(false);
             }
         }
 
@@ -4330,7 +4224,7 @@ namespace OQSDrug
                 }
                 catch (Exception ex)
                 {
-                    await AddLogAsync($"{Path.GetFileName(filePath)}のRSBase xml reload用SJIS変換に失敗しました: {ex.Message}");
+                    await AddLogAsync($"{Path.GetFileName(filePath)}のRSBase xml reload用SJIS変換に失敗しました: {ex.GetType().Name}");
                 }
             }
         }
@@ -4585,7 +4479,7 @@ namespace OQSDrug
                     {
                         ShowNotification($"{ptIDMain}", message);
                     }
-                    AddLogAsync(message);
+                    AddLogAsync($"カルテNo {ptIDMain} の特定健診{recordCount}件取得");
                 }
 
                 TKKdate[ptID] = lastTKKdate;

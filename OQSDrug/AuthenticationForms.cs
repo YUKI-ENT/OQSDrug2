@@ -84,8 +84,12 @@ namespace OQSDrug
     {
         private readonly TextBox id, password, code;
         private readonly Button login, setup;
-        internal AuthenticationLoginForm() : base("OQSDrug — ログイン")
+        internal AppUser VerifiedUser { get; private set; }
+        private readonly AuthenticationService administratorService;
+        internal AuthenticationLoginForm() : this(null) { }
+        internal AuthenticationLoginForm(AuthenticationService administratorService) : base("OQSDrug — ログイン")
         {
+            this.administratorService = administratorService;
             ClientSize = new Size(530, 345);
             Row("", new Label { Text = "ログイン", Font = new Font(Font.FontFamily, 15, FontStyle.Bold), ForeColor = Color.MidnightBlue, AutoSize = true });
             id = Input("ユーザーID"); id.MaxLength = 64;
@@ -106,7 +110,7 @@ namespace OQSDrug
             });
             setup.Enabled = false;
             Shown += async (s,e) => await RefreshSetupAsync();
-            ActionButton("バックアップから復旧・PostgreSQL設定", async () =>
+            if (administratorService == null) ActionButton("バックアップから復旧・PostgreSQL設定", async () =>
             {
                 using (var form = new FormPGupload(true)) form.ShowDialog(this);
                 code.Visible = codeLabel.Visible = false; code.Clear();
@@ -123,6 +127,7 @@ namespace OQSDrug
         }
         private async Task<AuthenticationService> ConnectAsync(bool initialize = true)
         {
+            if (administratorService != null) return administratorService;
             if (Properties.Settings.Default.DBtype != "pg") throw new InvalidOperationException("認証にはPostgreSQLが必要です。接続設定を確認してください。");
             var builder = new NpgsqlConnectionStringBuilder {
                 Host = Properties.Settings.Default.PGaddress, Port = Properties.Settings.Default.PGport,
@@ -152,7 +157,9 @@ namespace OQSDrug
                 using (var form = new AuthenticationCredentialsForm(service, user, true))
                     if (form.ShowDialog(this) != DialogResult.OK) throw new InvalidOperationException("ログインには仮パスワードの変更が必要です。");
             }
-            AppAuthentication.Service = service; AppAuthentication.Current = user;
+            if (administratorService != null && !user.Administrator) throw new InvalidOperationException("管理者でログインしてください。");
+            VerifiedUser = user;
+            if (administratorService == null) { AppAuthentication.Service = service; AppAuthentication.Current = user; }
             DialogResult = DialogResult.OK; Close();
         }
     }

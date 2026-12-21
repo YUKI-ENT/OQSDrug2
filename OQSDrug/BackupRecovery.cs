@@ -87,11 +87,11 @@ namespace OQSDrug
             if (string.IsNullOrEmpty(key)) throw new InvalidOperationException("復旧用の鍵が必要です。");
             return RestoreArchive(archive,key,target);
         }
-        internal static Task RestoreLegacy(string archive,NpgsqlConnectionStringBuilder target)
+        internal static Task RestoreLegacy(string archive,NpgsqlConnectionStringBuilder target, Action<long,long> report = null)
         {
-            return RestoreArchive(archive,null,target,true);
+            return RestoreArchive(archive,null,target,true,report);
         }
-        private static async Task RestoreArchive(string archive,string key,NpgsqlConnectionStringBuilder target,bool overwrite = false)
+        private static async Task RestoreArchive(string archive,string key,NpgsqlConnectionStringBuilder target,bool overwrite = false, Action<long,long> report = null)
         {
             string exe = await CommonFunctions.FindPgExecutableAsync("pg_restore.exe",target.Host,target.Port,target.Username,target.Password);
             if (exe == null) throw new InvalidOperationException("pg_restore が見つかりません。");
@@ -125,7 +125,18 @@ namespace OQSDrug
                         };
                         if (key == null)
                         {
-                            using (var output = startRestore()) input.CopyTo(output);
+                            using (var output = startRestore())
+                            {
+                                long length = input.Length;
+                                report?.Invoke(0,length);
+                                var buffer = new byte[81920];
+                                int count;
+                                while ((count = input.Read(buffer,0,buffer.Length)) > 0)
+                                {
+                                    output.Write(buffer,0,count);
+                                    report?.Invoke(input.Position,length);
+                                }
+                            }
                         }
                         else BackupCipher.Decrypt(input,key,startRestore);
                         proc.WaitForExit(); errors.GetAwaiter().GetResult();

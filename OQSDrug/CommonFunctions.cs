@@ -1908,7 +1908,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                 serverUrl += "/chat/completions";
             }
 
-            onStatus?.Invoke($"[CallLlmAsync] URL={serverUrl}");
+            onStatus?.Invoke("[CallLlmAsync] POST開始");
 
             var payload = new Dictionary<string, object>
             {
@@ -1941,15 +1941,9 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                         $"contentType={resp.Content.Headers.ContentType}, {DescribeLlmResponse(body)}";
                     onStatus?.Invoke("[CallLlmAsync] response " + responseInfo);
 
-                    // 非200系は詳細を投げる（本文は長いので先頭だけ）
                     if (!resp.IsSuccessStatusCode)
                     {
-                        var head = body == null ? "" : (body.Length > 500 ? body.Substring(0, 500) + "..." : body);
-                        var msg =
-                            $"LLM HTTP {(int)resp.StatusCode} {resp.StatusCode} (POST {serverUrl})\n" +
-                            $"Request-Model: {modelName}\n" +
-                            $"Request-Len: {json.Length}\n" +
-                            $"Response-Head: {head}";
+                        var msg = $"LLM HTTP {(int)resp.StatusCode} {resp.StatusCode}, Request-Len: {json.Length}";
                         onStatus?.Invoke("[CallLlmAsync] ERROR " + msg.Replace("\n", " | "));
                         var retry = resp.Headers.RetryAfter;
                         TimeSpan? retryAfter = retry?.Delta;
@@ -1968,7 +1962,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                     }
                     catch (Exception jx)
                     {
-                        var msg = $"LLM応答エラー: {jx.Message} [{responseInfo}]";
+                        var msg = $"LLM応答エラー: {jx.GetType().Name} [{responseInfo}]";
                         onStatus?.Invoke("[CallLlmAsync] ERROR " + msg);
                         throw new InvalidOperationException(msg, jx);
                     }
@@ -2705,9 +2699,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                         string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                         if (!response.IsSuccessStatusCode)
                         {
-                            string head = body.Length > 500 ? body.Substring(0, 500) + "..." : body;
-                            throw new HttpRequestException(
-                                $"LLM HTTP {(int)response.StatusCode} {response.StatusCode} (GET {url})\nResponse-Head: {head}");
+                            throw new HttpRequestException($"LLM HTTP {(int)response.StatusCode} {response.StatusCode}");
                         }
 
                         var serializer = new JavaScriptSerializer();
@@ -3612,7 +3604,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                     {
                         CleanupOldBackups(folder, log);
                         lastDumped = DateTime.Now; // ローカル時刻で保持
-                        SafeLog(log, "[Backup] 完了: " + outFile);
+                        SafeLog(log, "[Backup] 完了: " + (File.Exists(outFile) ? outFile : Path.ChangeExtension(outFile,null)));
                         return BackupOutcome.Success;
                     }
                     else
@@ -3633,13 +3625,19 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             }
         }
 
-        internal static async Task<string> ReadBackupPublicKeyAsync(string connection, CancellationToken cancel = default(CancellationToken))
+        internal static async Task<(bool required,string key)> ReadBackupPolicyAsync(string connection, CancellationToken cancel = default(CancellationToken))
         {
             using (var db = CommonFunctions.CreatePgConnection(connection))
-            using (var cmd = new NpgsqlCommand("SELECT public_key FROM public.oqs_backup_config WHERE singleton", db))
+            using (var cmd = new NpgsqlCommand("SELECT p.required,k.public_key FROM public.oqs_auth_policy p LEFT JOIN public.oqs_backup_config k USING(singleton) WHERE p.singleton", db))
             {
                 await db.OpenAsync(cancel).ConfigureAwait(false);
-                return await cmd.ExecuteScalarAsync(cancel).ConfigureAwait(false) as string;
+                using (var reader = await cmd.ExecuteReaderAsync(cancel).ConfigureAwait(false))
+                {
+                    if (!await reader.ReadAsync(cancel).ConfigureAwait(false)) throw new InvalidOperationException("バックアップ設定を確認できません。");
+                    var key = reader.IsDBNull(1) ? null : reader.GetString(1);
+                    if (key != null && string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("施設鍵が不正です。");
+                    return (reader.GetBoolean(0),key);
+                }
             }
         }
 
@@ -3648,8 +3646,9 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             string outFile, string host, int port, string user, string database, string password, CancellationToken cancel, bool includeMasters = true)
         {
             string connection = new NpgsqlConnectionStringBuilder { Host = host, Port = port, Username = user, Password = password, Database = database }.ConnectionString;
-            string publicKey = await ReadBackupPublicKeyAsync(connection, cancel).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(publicKey))
+            var policy = await ReadBackupPolicyAsync(connection, cancel).ConfigureAwait(false);
+            string publicKey = policy.key;
+            if (policy.required && publicKey == null)
                 throw new InvalidOperationException("「鍵の管理」でパスフレーズ付きの復旧用キーファイルを作成してください。");
 
             // サーバーのメジャーバージョンに合わせた実行ファイルを探す
@@ -3686,6 +3685,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                 psi.EnvironmentVariables["PGPASSWORD"] = password;
             ConfigurePgTls(psi);
 
+            if (publicKey == null && outFile.EndsWith(".backup.oqs",StringComparison.OrdinalIgnoreCase)) outFile = Path.ChangeExtension(outFile,null);
             string pending = outFile + "." + Guid.NewGuid().ToString("N") + ".partial";
             try
             {
@@ -3698,7 +3698,8 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
                         using (cancel.Register(() => { try { if (!proc.HasExited) proc.Kill(); } catch (InvalidOperationException) { } }))
                         {
                             var errors = proc.StandardError.ReadToEndAsync();
-                            await Task.Run(() => BackupCipher.Encrypt(proc.StandardOutput.BaseStream,output,publicKey));
+                            if (publicKey == null) await proc.StandardOutput.BaseStream.CopyToAsync(output,81920,cancel);
+                            else await Task.Run(() => BackupCipher.Encrypt(proc.StandardOutput.BaseStream,output,publicKey));
                             proc.WaitForExit(); await errors; cancel.ThrowIfCancellationRequested();
                             if (proc.ExitCode != 0) return false;
                             output.Flush(true);
@@ -3808,7 +3809,7 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
         {
             try
             {
-                foreach (var file in Directory.GetFiles(folder, $"{PGdatabaseName}_*.backup.oqs"))
+                foreach (var file in GetBackupFiles(folder))
                 {
                     var age = DateTime.Now - File.GetLastWriteTime(file);
                     if (age > Retention)
@@ -3831,9 +3832,16 @@ rank_labelとcontinuity_noteを参照し、服薬中・中断の断定を避け�
             }
         }
 
+        private static string[] GetBackupFiles(string folder)
+        {
+            return Directory.GetFiles(folder, $"{PGdatabaseName}_*.backup*")
+                .Where(f => f.EndsWith(".backup",StringComparison.OrdinalIgnoreCase) ||
+                            f.EndsWith(".backup.oqs",StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
+
         private static DateTime? GetLatestBackupTime(string folder)
         {
-            var files = Directory.GetFiles(folder, $"{PGdatabaseName}_*.backup.oqs");
+            var files = GetBackupFiles(folder);
             if (files.Length == 0) return null;
             return files.Select(f => File.GetLastWriteTime(f)).Max();
         }

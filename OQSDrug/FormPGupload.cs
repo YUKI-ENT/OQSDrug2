@@ -40,7 +40,7 @@ namespace OQSDrug
         {
             InitializeComponent();
             if (LicenseManager.UsageMode == LicenseUsageMode.Designtime) return;
-            if (!recoveryOnly) AppAuthentication.Service.Audit(AppAuthentication.Current, "database.maintenance.open", admin: true);
+            if (!recoveryOnly) AppAuthentication.CheckAccess("database.maintenance.open", admin: true);
             groupBox4.Paint += PaintBackupCaption;
             SetBackupAvailability(false);
             restoreBackup.Visible = recoveryOnly;
@@ -49,7 +49,26 @@ namespace OQSDrug
                 foreach (Control item in Controls) item.Visible = item == connectionGroup;
                 ClientSize = new Size(connectionGroup.Right + connectionGroup.Left, connectionGroup.Bottom + connectionGroup.Top);
             }
-            else Load += async (s, e) => await CheckPostgreSQLConnectionAsync();
+            else
+            {
+                Load += async (s,e) =>
+                {
+                    int expandedImport = groupBox3.Top;
+                    int expandedBackup = groupBox4.Top;
+                    int hiddenHeight = expandedImport - groupBox1.Top;
+                    bool expanded = false;
+                    void ArrangeSetup()
+                    {
+                        groupBox1.Visible = groupBox2.Visible = expanded;
+                        groupBox3.Top = expandedImport - (expanded ? 0 : hiddenHeight);
+                        groupBox4.Top = expandedBackup - (expanded ? 0 : hiddenHeight);
+                        setupToggle.Text = (expanded ? "▼" : "▶") + " 初期設定（新規作成・MDBからデータ移行）";
+                    }
+                    setupToggle.Click += (sender,args) => { expanded = !expanded; ArrangeSetup(); };
+                    ArrangeSetup();
+                    await CheckPostgreSQLConnectionAsync();
+                };
+            }
 
             var settings = Properties.Settings.Default;
             string caFile = settings.PGTlsCA;
@@ -168,16 +187,16 @@ namespace OQSDrug
                 var settings = Properties.Settings.Default;
                 var connection = new NpgsqlConnectionStringBuilder { Host = settings.PGaddress, Port = settings.PGport,
                     Username = settings.PGuser, Password = decodePassword(settings.PGpass), Database = PGdatabaseName };
-                string key = await ReadBackupPublicKeyAsync(connection.ConnectionString);
+                var policy = await ReadBackupPolicyAsync(connection.ConnectionString);
                 if (IsDisposed) return;
-                bool ready = !string.IsNullOrWhiteSpace(key);
-                SetBackupAvailability(ready);
+                bool ready = policy.key != null;
+                SetBackupAvailability(ready || !policy.required);
                 registeredBackupKey = ready;
-                groupBox4.Text = ready ? "バックアップ｜登録済" : "バックアップ｜未登録";
+                groupBox4.Text = ready ? "バックアップ｜登録済" : (policy.required ? "バックアップ｜未登録" : "バックアップ｜未登録（暗号化なし）");
                 groupBox4.Invalidate();
                 buttonBackupKeys.Image = ready ? Properties.Resources.Lock : Properties.Resources.Key;
                 buttonBackupKeys.TextImageRelation = TextImageRelation.ImageBeforeText;
-                if (!ready) AddLog("[Backup] 「鍵の管理」でパスフレーズ付きの復旧用キーファイルを作成すると、バックアップが使えます。");
+                if (!ready && policy.required) AddLog("[Backup] 「鍵の管理」でパスフレーズ付きの復旧用キーファイルを作成すると、バックアップが使えます。");
             }
             catch (Exception)
             {
@@ -361,6 +380,7 @@ namespace OQSDrug
                 {
                     AddLog("データベースが存在しません。新規作成します。");
                     await CreatePgDatabaseAsync(CommonFunctions.PGdatabaseName, ct);
+                    await Task.Run(() => AppAuthentication.ConfiguredService().Initialize(), ct);
                 }
                 else
                 {
@@ -719,19 +739,66 @@ namespace OQSDrug
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 if (dlg.FileName.EndsWith(".backup.oqs", StringComparison.OrdinalIgnoreCase))
                 {
-                    using (var form = new BackupForm(admin, dlg.FileName)) form.ShowDialog(this);
+                    using (var form = new BackupForm(admin && AppAuthentication.Current != null, dlg.FileName)) form.ShowDialog(this);
                     return;
                 }
                 var target = ConnectionFor(PGdatabaseName);
                 if (!BackupRecovery.ConfirmRestore(this, dlg.FileName, target)) return;
-                Enabled = false;
+                await RestoreLegacyWithProgressAsync(dlg.FileName, target, admin);
+            }
+        }
+
+        private async Task RestoreLegacyWithProgressAsync(string path, NpgsqlConnectionStringBuilder target, bool admin)
+        {
+            long sent = 0, total = -1;
+            var elapsed = Stopwatch.StartNew();
+            var originalSize = ClientSize;
+            var originalBounds = textBoxStatus.Bounds;
+            if (!admin)
+            {
+                textBoxStatus.SetBounds(connectionGroup.Left, connectionGroup.Bottom + 8, connectionGroup.Width, 180);
+                ClientSize = new Size(ClientSize.Width, textBoxStatus.Bottom + 12);
+                textBoxStatus.Visible = true;
+            }
+            var controls = Controls.Cast<Control>().Where(c => c != textBoxStatus && c.Enabled).ToArray();
+            foreach (var control in controls) control.Enabled = false;
+            FormClosingEventHandler preventClose = (s,e) => { if (e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+            FormClosing += preventClose;
+            using (var timer = new System.Windows.Forms.Timer { Interval = 3000 })
+            {
+                timer.Tick += (s,e) =>
+                {
+                    long size = Interlocked.Read(ref total), bytes = Interlocked.Read(ref sent);
+                    string phase = size < 0 ? "復元ツールを準備中" : bytes < size
+                        ? $"ファイル転送中 {bytes / 1048576.0:F1} / {size / 1048576.0:F1} MiB（{100.0 * bytes / size:F0}%）"
+                        : "転送終了・PostgreSQLの復元処理完了を待機中";
+                    AddLog($"[復元 {elapsed.Elapsed:hh\\:mm\\:ss}] {phase}");
+                };
                 try
                 {
-                    await BackupRecovery.RestoreLegacy(dlg.FileName, target);
-                    MessageBox.Show(this, "復元しました。");
+                    AddLog("[復元開始] " + Path.GetFileName(path));
+                    timer.Start();
+                    await Task.Run(() => BackupRecovery.RestoreLegacy(path, target, (position,length) =>
+                    {
+                        Interlocked.Exchange(ref total,length);
+                        Interlocked.Exchange(ref sent,position);
+                    }));
+                    timer.Stop();
+                    AddLog("[復元完了] " + Path.GetFileName(path));
+                    MessageBox.Show(this,"復元しました。");
                 }
-                catch (Exception ex) { MessageBox.Show(this, ex.Message); }
-                finally { if (!IsDisposed) Enabled = true; }
+                catch (Exception ex)
+                {
+                    timer.Stop();
+                    AddLog("[復元失敗] " + ex.Message);
+                    MessageBox.Show(this,ex.Message);
+                }
+                finally
+                {
+                    FormClosing -= preventClose;
+                    foreach (var control in controls) control.Enabled = true;
+                    if (!admin) { textBoxStatus.Visible = false; textBoxStatus.Bounds = originalBounds; ClientSize = originalSize; }
+                }
             }
         }
 
@@ -817,7 +884,17 @@ namespace OQSDrug
         private async void buttonBackupKeys_Click(object sender, EventArgs e)
         {
             if (!AppAuthentication.TryAuthorize(this, "backup.settings", true)) return;
-            using (var form = new BackupForm(true)) form.ShowDialog(this);
+            var actor = AppAuthentication.Current;
+            var service = AppAuthentication.Service ?? AppAuthentication.ConfiguredService();
+            if (actor == null)
+            {
+                using (var login = new AuthenticationLoginForm(service))
+                {
+                    if (login.ShowDialog(this) != DialogResult.OK) return;
+                    actor = login.VerifiedUser;
+                }
+            }
+            using (var form = new BackupForm(true, keyService:service, keyUser:actor)) form.ShowDialog(this);
             await RefreshBackupAvailabilityAsync();
         }
 

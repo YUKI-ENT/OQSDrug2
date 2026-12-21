@@ -35,8 +35,20 @@ namespace OQSDrug
                     Properties.Settings.Default.IsUpgrade = true;
                     Properties.Settings.Default.Save();
                 }
-                using (var login = new AuthenticationLoginForm())
-                    if (login.ShowDialog() != DialogResult.OK) return;
+                if (Properties.Settings.Default.DBtype == "pg")
+                {
+                    bool required = true;
+                    try
+                    {
+                        var service = AppAuthentication.ConfiguredService();
+                        service.Initialize();
+                        required = service.RequiresLogin();
+                    }
+                    catch (Exception) { /* Keep login and connection recovery available. */ }
+                    if (required)
+                        using (var login = new AuthenticationLoginForm())
+                            if (login.ShowDialog() != DialogResult.OK) return;
+                }
                 Application.Run(new Form1());
             }
             finally

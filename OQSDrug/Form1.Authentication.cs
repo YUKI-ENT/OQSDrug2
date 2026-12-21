@@ -10,6 +10,7 @@ namespace OQSDrug
         private void InitializeAuthenticationMenu()
         {
             var user = AppAuthentication.Current;
+            if (user == null) { toolStripButtonSettings.Enabled = true; return; }
             var menu = new ToolStripDropDownButton((user.Administrator ? "管理者: " : "ユーザー: ") + user.DisplayName)
             {
                 Alignment = ToolStripItemAlignment.Right,
