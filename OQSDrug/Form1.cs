@@ -128,6 +128,8 @@ namespace OQSDrug
         public Form1()
         {
             InitializeComponent();
+            toolStripComboBoxDBProviders.Items.Add(CommonFunctions.DBProvider);
+            toolStripComboBoxDBProviders.SelectedIndex = 0;
             InitializeAuthenticationMenu();
 
             // これがないと UiSync が null のままになる
@@ -1523,62 +1525,6 @@ namespace OQSDrug
 
         
 
-        private void InitializeDBProvider()
-        {
-            try
-            {
-                AddLogAsync("登録されているOLE DBプロバイダを確認します...");
-
-                // プロバイダの優先順序
-                string[] preferredProviders =
-                {
-                    "Microsoft.Jet.OLEDB.4.0"
-                    //"Microsoft.ACE.OLEDB.12.0",
-                    //"Microsoft.ACE.OLEDB.15.0",
-                    //"Microsoft.ACE.OLEDB.16.0"
-                };
-                toolStripComboBoxDBProviders.Items.Clear();
-
-                // OleDbEnumeratorを使用して登録されているプロバイダを取得
-                var enumerator = new OleDbEnumerator();
-                var dataTable = enumerator.GetElements();
-
-                // 登録されているプロバイダの一覧を取得
-                var availableProviders = new List<string>();
-                foreach (System.Data.DataRow row in dataTable.Rows)
-                {
-                    string providerName = row["SOURCES_NAME"].ToString();
-                    availableProviders.Add(providerName);
-                }
-
-                // プロバイダの優先順序に従ってチェック
-                foreach (string provider in preferredProviders)
-                {
-                    if (availableProviders.Contains(provider))
-                    {
-                        AddLogAsync($"DBプロバイダ: {provider}が見つかりました");
-                        toolStripComboBoxDBProviders.Items.Add(provider);
-                        if (CommonFunctions.DBProvider.Length == 0)
-                        {
-                            CommonFunctions.DBProvider = provider;
-                            AddLogAsync($"使用するプロバイダ: {CommonFunctions.DBProvider}");
-                            toolStripComboBoxDBProviders.SelectedIndex = toolStripComboBoxDBProviders.Items.IndexOf(provider);
-                        }
-                    }
-                }
-
-                // 適切なプロバイダが見つからなかった場合
-                if (CommonFunctions.DBProvider.Length == 0)
-                {
-                    AddLogAsync("適切なOLE DBプロバイダが見つかりませんでした。");
-                }
-            }
-            catch (Exception ex)
-            {
-                AddLogAsync($"エラー: {ex.Message}");
-            }
-        }
-
         private async void Form1_Load(object sender, EventArgs e)
         {
             // 前バージョンからのUpgradeを実行していないときは、Upgradeを実施する
@@ -1682,27 +1628,34 @@ namespace OQSDrug
                 }
             }
 
-            // DBプロバイダ・接続文字列（例外は握って継続）
-            if (!await TryRunAsync(() => Task.Run(() =>
+            if (!IsCurrentInitialization()) return;
+            // MDBはJet固定。全プロバイダの列挙は行わず、実際の接続で確認する。
+            bool dbOk = false;
+            try
             {
-                InitializeDBProvider();
                 loadConnectionString();
-            }), 3000, "InitializeDBProvider/loadConnectionString"))
+            }
+            catch (Exception ex)
             {
-                initErrors.Add("DBプロバイダの初期化または接続文字列の読み込みに失敗しました。");
+                await AddLogAsync($"[loadConnectionString] {ex.GetType().Name}: {ex.Message}");
+                initErrors.Add("DB接続設定を読み込めませんでした。設定を確認してください。");
                 needSettingsDialog = true;
             }
 
+            if (!needSettingsDialog)
+            {
+                var dbVersionResult = await TryRunAsyncResult(
+                    () => Task.Run(() => CheckDBVersionAsync(CommonFunctions.DBversion)),
+                    8000, "CheckDBVersionAsync", false).ConfigureAwait(false);
+                if (!IsCurrentInitialization()) return;
+                dbOk = dbVersionResult.Completed && dbVersionResult.Result;
+                if (!dbVersionResult.Completed)
+                    initErrors.Add("OQSDrug_data の接続・バージョン確認が完了しませんでした。起動ログを確認してください。");
+                else if (!dbOk && Properties.Settings.Default.DBtype != "pg"
+                    && Type.GetTypeFromProgID(CommonFunctions.DBProvider) == null)
+                    initErrors.Add($"{CommonFunctions.DBProvider}（{IntPtr.Size * 8}ビット）の登録を確認できません。");
+            }
             if (!IsCurrentInitialization()) return;
-            // スキーマ/バージョンチェック（重い・ネットワーク要素あり：タイムアウト短めに）
-            var dbVersionResult = await TryRunAsyncResult(
-                () => Task.Run(async () => await CheckDBVersionAsync(CommonFunctions.DBversion).ConfigureAwait(false)),
-                8000,
-                "CheckDBVersionAsync",
-                false).ConfigureAwait(false);
-            bool dbOk = dbVersionResult.Completed && dbVersionResult.Result;
-            if (!IsCurrentInitialization()) return;
-
             // 設定やステータス更新（DBに触るならdbOkで分岐）
             bool oqsDataReadyForInit = dbOk;
 
@@ -1727,7 +1680,8 @@ namespace OQSDrug
                 await AddLogAsync("[Init] DB到達不可のため一部機能はオフラインで起動します。").ConfigureAwait(false);
                 // DB前提UIをここで無効化するなら↓
                 // DisableDbOnlyButtons();
-                initErrors.Add("OQSDrug_data に接続できませんでした。データベースの設定を確認してください。");
+                if (initErrors.Count == 0)
+                    initErrors.Add("OQSDrug_data の接続またはバージョン確認に失敗しました。DB設定と起動ログを確認してください。");
                 needSettingsDialog = true;
             }
 
@@ -2525,13 +2479,6 @@ namespace OQSDrug
 
                 Application.Exit();
             }
-        }
-
-        private void toolStripComboBoxDBProviders_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            CommonFunctions.DBProvider = toolStripComboBoxDBProviders.Text;
-
-            AddLogAsync($"データベースプロバイダーを{CommonFunctions.DBProvider}に変更しました");
         }
 
         private void SetupYZKSindicator() //xmlは常に取得

@@ -56,7 +56,7 @@ namespace OQSDrug
 
         public static string DBversion = "2";
 
-        public static string DBProvider = "";
+        public const string DBProvider = "Microsoft.Jet.OLEDB.4.0";
         public static string connectionOQSdata = "";
         public static string connectionReadOQSdata = "";
         public static bool DataDbLock = false;
@@ -833,7 +833,8 @@ namespace OQSDrug
             }
             catch (Exception ex)
             {
-                AddLogAsync($"[CheckDBVersionAsync] エラー: {ex.Message}");
+                var backend = Properties.Settings.Default.DBtype == "pg" ? "PostgreSQL" : DBProvider;
+                AddLogAsync($"[CheckDBVersionAsync] {backend} ({IntPtr.Size * 8}bit) {ex.GetType().Name} (0x{ex.HResult:X8}): {ex.Message}");
                 return false;
             }
 

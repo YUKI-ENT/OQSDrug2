@@ -588,9 +588,8 @@
             this.toolStripComboBoxDBProviders.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             this.toolStripComboBoxDBProviders.Name = "toolStripComboBoxDBProviders";
             this.toolStripComboBoxDBProviders.Size = new System.Drawing.Size(180, 29);
-            this.toolStripComboBoxDBProviders.ToolTipText = "OleDbプロバイダを設定します";
+            this.toolStripComboBoxDBProviders.ToolTipText = "MDB接続に使用するOLE DBプロバイダ";
             this.toolStripComboBoxDBProviders.Visible = false;
-            this.toolStripComboBoxDBProviders.SelectedIndexChanged += new System.EventHandler(this.toolStripComboBoxDBProviders_SelectedIndexChanged);
             // 
             // toolStripComboBoxConnectionMode
             // 
